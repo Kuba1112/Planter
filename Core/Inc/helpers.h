@@ -1,25 +1,23 @@
-/*
- * helpers.h
+/**
+ * @file    helpers.h
+ * @brief   Set of useful hardware specific functions
+ * @details Debug functions, gpio, memory, peripherals
  *
- *  Created on: Apr 23, 2026
- *      Author: kubal
+ *
  */
-
 #ifndef INC_HELPERS_H_
 #define INC_HELPERS_H_
 
+// ---------------------------------------------- includes ----------------------------------------
 #include "main.h"
 #include <stdint.h>
-
 #include "watering.h"
 
-//	Application helpers functions
-
-void ScanI2C(void);
-uint8_t is_button_clicked(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
-
-
-//	FLASH data save
+extern I2C_HandleTypeDef hi2c1;
+extern RTC_HandleTypeDef hrtc;
+extern ADC_HandleTypeDef hadc1;
+// ---------------------------------------------- defines -----------------------------------------
+//	FLASH variables addresses
 
 #define FLASH_STORAGE_PAGE_ADDR 0x0800FC00 						//	Address of last flash page
 
@@ -27,13 +25,24 @@ uint8_t is_button_clicked(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
 #define FLASH_ADDR_CALIB_MAX  (FLASH_STORAGE_PAGE_ADDR + 0x02)
 #define FLASH_ADDR_WTR_PT     (FLASH_STORAGE_PAGE_ADDR + 0x04)
 #define FLASH_ADDR_WTR_T      (FLASH_STORAGE_PAGE_ADDR + 0x06)
+#define FLASH_ADDR_LAST_WTR   (FLASH_STORAGE_PAGE_ADDR + 0x08)  //  4 Bytes variable
 
-//	Save  &	Load Functions
+// ---------------------------------------------- functions ---------------------------------------
+void ScanI2C(void);
+
+uint8_t is_button_clicked(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
+
+//	Save  &	Load to flash Functions
 void Save_To_Flash(sensor_handle_t *sensor);
 void Load_From_Flash(sensor_handle_t *sensor);
 
-
 //	DEEP SLEEP FUNCTIONS
 void Set_RTC_Alarm_Seconds(uint32_t seconds_to_sleep);
+
+void Save_RTC_Timestamp(sensor_handle_t *sensor);
+uint32_t Get_Last_Watering(sensor_handle_t *sensor);
+
+uint16_t Get_BatteryLevel(void);
+int16_t Get_LastWateringTime(void);
 
 #endif /* INC_HELPERS_H_ */

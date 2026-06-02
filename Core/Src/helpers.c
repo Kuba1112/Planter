@@ -1,16 +1,8 @@
-/*
- * helpers.c
- *
- *  Created on: Apr 23, 2026
- *      Author: kubal
- */
-
 #include "helpers.h"
 
-extern I2C_HandleTypeDef hi2c1;
-
-extern RTC_HandleTypeDef hrtc;
-
+/* ---------------------------------------------------
+ * ---------------PUBLIC FUNCTIONS -------------------
+ * --------------------------------------------------- */
 void ScanI2C(void){
 
 	  uint8_t found_addresses[10] = {0};
@@ -30,7 +22,6 @@ void ScanI2C(void){
 }
 
 //	Buttons debouncing free (for buttons active-low)
-
 uint8_t is_button_clicked(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin){
 
 	//	Detect state-low
@@ -53,13 +44,6 @@ uint8_t is_button_clicked(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin){
 	return 0;
 }
 
-
-/*
- * 		SAVE & LOAD FROM EEPROM FUNCTIONS THAT WORK ON STM32F1
- * 		EMULATION OF EEPROM MEMORY IN FLASH MEMORY
- *
- */
-
 //	Save function (with flash page delete)
 void Save_To_Flash(sensor_handle_t *sensor){
 	HAL_FLASH_Unlock();
@@ -77,11 +61,14 @@ void Save_To_Flash(sensor_handle_t *sensor){
 		return;
 	}
 
-	//	Save new data (16-bit values)
+	//	Save 16-bit values
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_CALIB_MIN, sensor->calib_min);
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_CALIB_MAX, sensor->calib_max);
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_WTR_PT, (uint16_t)sensor->watering_point);
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_WTR_T, (uint16_t)sensor->watering_time);
+
+	//	Save 32-bit values
+	HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, FLASH_ADDR_LAST_WTR, sensor->last_watering);
 
 	HAL_FLASH_Lock();
 }
@@ -93,6 +80,7 @@ void Load_From_Flash(sensor_handle_t *sensor) {
     uint16_t saved_calib_max = *(__IO uint16_t*)FLASH_ADDR_CALIB_MAX;
     uint8_t saved_wtr_pt = (uint8_t)(*(__IO uint16_t*)FLASH_ADDR_WTR_PT);
     uint8_t saved_wtr_t = (uint8_t)(*(__IO uint16_t*)FLASH_ADDR_WTR_T);
+    uint32_t saved_last_wtr = *(__IO uint32_t*)FLASH_ADDR_LAST_WTR;
 
     // SANITY CHECK - Check if memory is cleared (0xFFFF)
     if (saved_calib_min == 0xFFFF && saved_calib_max == 0xFFFF) {
@@ -102,6 +90,7 @@ void Load_From_Flash(sensor_handle_t *sensor) {
         sensor->calib_max = 4065;
         sensor->watering_point = 30;
         sensor->watering_time = 3;
+        sensor->last_watering = 0;
 
     } else {
     	//	If memory has data - load
@@ -109,6 +98,7 @@ void Load_From_Flash(sensor_handle_t *sensor) {
         sensor->calib_max = saved_calib_max;
         sensor->watering_point = saved_wtr_pt;
         sensor->watering_time = saved_wtr_t;
+        sensor->last_watering = saved_last_wtr;
     }
 }
 
@@ -116,12 +106,74 @@ void Load_From_Flash(sensor_handle_t *sensor) {
 void Set_RTC_Alarm_Seconds(uint32_t seconds_to_sleep) {
     __HAL_RTC_ALARM_DISABLE_IT(&hrtc, RTC_IT_ALRA);									//	Stop alarm for configuration
 
+    while ((hrtc.Instance->CRL & RTC_CRL_RTOFF) == (uint32_t)RESET) {}
+    hrtc.Instance->CRL |= RTC_CRL_CNF;
+
     uint32_t current_counter = (hrtc.Instance->CNTH << 16) | hrtc.Instance->CNTL;	//	Read 32-bit RTC counter
     uint32_t alarm_time = current_counter + seconds_to_sleep;						//	Set alarm time
     hrtc.Instance->ALRH = (alarm_time >> 16);										//	Save alarm to RTC reg.
     hrtc.Instance->ALRL = (alarm_time & 0xFFFF);
 
+    hrtc.Instance->CRL &= ~RTC_CRL_CNF;
+    while ((hrtc.Instance->CRL & RTC_CRL_RTOFF) == (uint32_t)RESET) {}
+
     __HAL_RTC_ALARM_CLEAR_FLAG(&hrtc, RTC_FLAG_ALRAF);								//	Clear alarm flag
     __HAL_RTC_EXTI_CLEAR_FLAG(RTC_EXTI_LINE_ALARM_EVENT);							//	Clear EXTI line int. flag
+
+    __HAL_RTC_ALARM_EXTI_ENABLE_IT();
+    __HAL_RTC_ALARM_EXTI_ENABLE_RISING_EDGE();
+
     __HAL_RTC_ALARM_ENABLE_IT(&hrtc, RTC_IT_ALRA);									//	Enable interrupt - ready for STOP mode
 }
+
+/* Saves current RTC timestamp to sensor struct */
+void Save_RTC_Timestamp(sensor_handle_t *sensor){
+	/* In STM32F1 RTC counter is devided into two 16-bit registers */
+	uint32_t high = hrtc.Instance->CNTH;
+	uint32_t low  = hrtc.Instance->CNTL;
+
+	sensor->last_watering = (high << 16) | low;
+}
+
+/* Returns time (hours) difference between saved and current RTC counter */
+uint32_t Get_Last_Watering(sensor_handle_t *sensor){
+	uint32_t high = hrtc.Instance->CNTH;
+	uint32_t low  = hrtc.Instance->CNTL;
+	uint32_t current_counter = (high << 16) | low;
+
+	if (current_counter - sensor->last_watering < 0){
+		return 0;
+	}
+
+	uint32_t passed_time = current_counter - sensor->last_watering;
+	return (passed_time/3600);
+}
+
+uint16_t Get_BatteryLevel(void){
+	uint32_t raw_value = 0;
+	uint16_t v_bat = 0;
+
+	/* Get ADC value from voltage devider point */
+	HAL_ADCEx_InjectedStart(&hadc1);
+	if (HAL_ADCEx_InjectedPollForConversion(&hadc1, 100) == HAL_OK) {
+		raw_value = HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1);
+	}
+	HAL_ADCEx_InjectedStop(&hadc1);
+
+	/* Mapping to voltage value saved in uint16_t ,  ex: v_bat = 446 = 4,46V, with rounding */
+	/* Callibration factor: 660 * 449(real val) / 460(measured val) = 644*/
+	v_bat = (((uint16_t)raw_value * 644) + (4095/2)) / 4095;
+
+	return v_bat;
+}
+
+
+
+
+
+
+
+
+
+
+

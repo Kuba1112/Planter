@@ -49,6 +49,8 @@ extern "C" {
 
 /* USER CODE END EM */
 
+void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
+
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
 
@@ -57,8 +59,11 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define BAT_Pin GPIO_PIN_2
+#define BAT_GPIO_Port GPIOA
 #define BUTTON_B_Pin GPIO_PIN_5
 #define BUTTON_B_GPIO_Port GPIOA
+#define BUTTON_B_EXTI_IRQn EXTI9_5_IRQn
 #define BUTTON_A_Pin GPIO_PIN_1
 #define BUTTON_A_GPIO_Port GPIOB
 #define BUTTON_C_Pin GPIO_PIN_11

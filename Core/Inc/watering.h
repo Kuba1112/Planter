@@ -1,16 +1,20 @@
-/*
- * support_functions.h
+/**
+ * @file    watering.h
+ * @brief   Module responsible for capacitive soil humidity sensor
+ * @details All functionalities related to reading sensors analog values
  *
- *  Created on: Apr 8, 2026
- *      Author: kubal
+ *
  */
-
 #ifndef SRC_WATERING_H_
 #define SRC_WATERING_H_
 
+// ---------------------------------------------- includes ----------------------------------------
 #include <stdint.h>
 #include "main.h"
+#include "LCD_Lib.h"
+#include "AppLogic.h"
 
+// ---------------------------------------------- types -------------------------------------------
 typedef struct{
 
 	uint16_t hum_raw;			//	raw ADC sensor value
@@ -24,15 +28,16 @@ typedef struct{
 
 	uint8_t watering_time;		//	length of pump trigger [s]
 
+	uint32_t last_watering;		//	timestamp from last watering event
+
 } sensor_handle_t;
 
-
+// ---------------------------------------------- functions ---------------------------------------
 void hum_get_p(sensor_handle_t *sensor, uint16_t raw_val);
+
 uint16_t watering_point_get_raw(sensor_handle_t *sensor);
 
-void Pump_On(sensor_handle_t *sensor);
-
+void Watering_StartProcedure(sensor_handle_t *sens, lcd_handle_t *lcd);
 
 extern sensor_handle_t sensor;
-
 #endif /* SRC_WATERING_H_ */

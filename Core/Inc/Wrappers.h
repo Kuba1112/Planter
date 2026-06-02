@@ -1,8 +1,8 @@
-/*
- * Wrappers.h
+/**
+ * @file    Wrappers.h
+ * @brief   Wrapper functions needed for bme280 and lcd drivers implementation
+ * @details
  *
- *  Created on: May 16, 2026
- *      Author: kubal
  */
 
 #ifndef INC_WRAPPERS_H_

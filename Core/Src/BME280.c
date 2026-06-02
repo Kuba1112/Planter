@@ -1,16 +1,12 @@
-/*
- * BME280.c
- *
- *  Created on: Mar 22, 2026
- *      Author: kubal
- */
 #include "BME280.h"
 #include "stm32f1xx.h"
 #include "Wrappers.h"
 
+/* ---------------------------------------------------
+ * ---------------STATIC FUNCTIONS -------------------
+ * --------------------------------------------------- */
 
 // Getting callibration data from the sensor and implementing BOSH equation for Celsius degrees
-
 static bme_status_t read_cal_data(bme_handle_t *sensor){
 
 	uint8_t calib_t[6];
@@ -39,7 +35,6 @@ static bme_status_t read_cal_data(bme_handle_t *sensor){
 	return BME_OK;
 }
 
-
 static bme_status_t sensor_wakeup(bme_handle_t *sensor){
 
 	uint8_t config_data;
@@ -65,7 +60,73 @@ static bme_status_t sensor_wakeup(bme_handle_t *sensor){
 	return BME_OK;
 }
 
+//Temperature data is in three 8bit registers
+static bme_status_t read_raw_temp(bme_handle_t *sensor, int32_t *raw_temperature){
 
+	uint8_t buffer[3];
+
+	if (sensor->read_reg(sensor->i2c_address, 0xFA , buffer, 3) == 0){		//	SUM BITS UP FOR TEMPERATURE READ
+		*raw_temperature = (int32_t)( (((uint32_t)buffer[0]) << 12) |
+        (((uint32_t)buffer[1]) << 4)  |
+        (((uint32_t)buffer[2]) >> 4) );
+		return BME_OK;
+	}
+
+	return BME_ERR_I2C;
+}
+
+static float get_celsius(bme_handle_t *sensor, int32_t raw_temperature){
+	int32_t adc_T = raw_temperature;
+	sensor->config.t_fine = 0;
+	int32_t var1, var2, T;
+
+	if (adc_T == 0x80000 || adc_T == -1) return 0.0f;
+
+	// Oficjalny algorytm Bosch'a (arytmetyka stałoprzecinkowa 32-bitowa)
+	var1 = ((((adc_T >> 3) - ((int32_t)sensor->config.dig_T1 << 1))) * ((int32_t)sensor->config.dig_T2)) >> 11;
+
+	var2 = (((((adc_T >> 4) - ((int32_t)sensor->config.dig_T1)) *
+			  ((adc_T >> 4) - ((int32_t)sensor->config.dig_T1))) >> 12) *
+			((int32_t)sensor->config.dig_T3)) >> 14;
+
+	sensor->config.t_fine = var1 + var2;
+
+	T = (sensor->config.t_fine * 5 + 128) >> 8;
+
+	return T;
+}
+
+static bme_status_t read_raw_hum(bme_handle_t *sensor, int32_t *raw_humidity){
+	uint8_t buffer[2];
+	if (sensor->read_reg(sensor->i2c_address, 0xFD , buffer, 2) == 0){
+		*raw_humidity = (int32_t)(((uint32_t)buffer[0] << 8) | (uint32_t)buffer[1]);
+		return BME_OK;
+	}
+	return BME_ERR_I2C;
+}
+
+static uint8_t get_humidity(bme_handle_t *sensor, int32_t adc_H){
+	int32_t v_x1_u32r;
+
+	v_x1_u32r = (sensor->config.t_fine - ((int32_t)76800));
+
+	v_x1_u32r = (((((adc_H << 14) - (((int32_t)sensor->config.dig_H4) << 20) -
+					(((int32_t)sensor->config.dig_H5) * v_x1_u32r)) + ((int32_t)16384)) >> 15) *
+				 (((((((v_x1_u32r * ((int32_t)sensor->config.dig_H6)) >> 10) *
+					  (((v_x1_u32r * ((int32_t)sensor->config.dig_H3)) >> 11) + ((int32_t)32768))) >> 10) +
+					((int32_t)2097152)) * ((int32_t)sensor->config.dig_H2) + 8192) >> 14));
+
+	v_x1_u32r = (v_x1_u32r - (((((v_x1_u32r >> 15) * (v_x1_u32r >> 15)) >> 7) * ((int32_t)sensor->config.dig_H1)) >> 4));
+
+	v_x1_u32r = (v_x1_u32r < 0) ? 0 : v_x1_u32r;
+	v_x1_u32r = (v_x1_u32r > 419430400) ? 419430400 : v_x1_u32r;
+
+	return (uint8_t)(v_x1_u32r >> 22);
+}
+
+/* ---------------------------------------------------
+ * ---------------PUBLIC FUNCTIONS -------------------
+ * --------------------------------------------------- */
 
 bme_status_t bme_Init(bme_handle_t *sensor){
 	bme_status_t status;
@@ -92,87 +153,12 @@ bme_status_t bme_Init(bme_handle_t *sensor){
 	return BME_OK;
 }
 
-//		TEMPERATURE
-
-//		Temperature data is in three 8bit registers
-static bme_status_t read_raw_temp(bme_handle_t *sensor, int32_t *raw_temperature){
-
-	uint8_t buffer[3];
-
-	if (sensor->read_reg(sensor->i2c_address, 0xFA , buffer, 3) == 0){		//	SUM BITS UP FOR TEMPERATURE READ
-		*raw_temperature = (int32_t)( (((uint32_t)buffer[0]) << 12) |
-        (((uint32_t)buffer[1]) << 4)  |
-        (((uint32_t)buffer[2]) >> 4) );
-		return BME_OK;
-	}
-
-	return BME_ERR_I2C;
-}
-
-
-static float get_celsius(bme_handle_t *sensor, int32_t raw_temperature){
-	int32_t adc_T = raw_temperature;
-	sensor->config.t_fine = 0;
-	int32_t var1, var2, T;
-
-	if (adc_T == 0x80000 || adc_T == -1) return 0.0f;
-
-	// Oficjalny algorytm Bosch'a (arytmetyka stałoprzecinkowa 32-bitowa)
-	var1 = ((((adc_T >> 3) - ((int32_t)sensor->config.dig_T1 << 1))) * ((int32_t)sensor->config.dig_T2)) >> 11;
-
-	var2 = (((((adc_T >> 4) - ((int32_t)sensor->config.dig_T1)) *
-			  ((adc_T >> 4) - ((int32_t)sensor->config.dig_T1))) >> 12) *
-			((int32_t)sensor->config.dig_T3)) >> 14;
-
-	sensor->config.t_fine = var1 + var2;
-
-	T = (sensor->config.t_fine * 5 + 128) >> 8;
-
-	return T;
-}
-
 bme_status_t bme_ReadTemp(bme_handle_t *sensor){
 	int32_t raw_temperature = 0;
 	if (read_raw_temp(sensor, &raw_temperature) != BME_OK) return BME_ERR_MEAS;
 	sensor->tempCx100 = get_celsius(sensor, raw_temperature);
 
 	return BME_OK;
-}
-
-
-//		HUMIDITY
-
-
-static bme_status_t read_raw_hum(bme_handle_t *sensor, int32_t *raw_humidity){
-	uint8_t buffer[2];
-	if (sensor->read_reg(sensor->i2c_address, 0xFD , buffer, 2) == 0){
-		*raw_humidity = (int32_t)(((uint32_t)buffer[0] << 8) | (uint32_t)buffer[1]);
-		return BME_OK;
-	}
-	return BME_ERR_I2C;
-}
-
-static uint8_t get_humidity(bme_handle_t *sensor, int32_t adc_H){
-	int32_t v_x1_u32r;
-
-	// Kompensacja używa zaktualizowanego t_fine z odczytu temperatury
-	v_x1_u32r = (sensor->config.t_fine - ((int32_t)76800));
-
-	v_x1_u32r = (((((adc_H << 14) - (((int32_t)sensor->config.dig_H4) << 20) -
-					(((int32_t)sensor->config.dig_H5) * v_x1_u32r)) + ((int32_t)16384)) >> 15) *
-				 (((((((v_x1_u32r * ((int32_t)sensor->config.dig_H6)) >> 10) *
-					  (((v_x1_u32r * ((int32_t)sensor->config.dig_H3)) >> 11) + ((int32_t)32768))) >> 10) +
-					((int32_t)2097152)) * ((int32_t)sensor->config.dig_H2) + 8192) >> 14));
-
-	v_x1_u32r = (v_x1_u32r - (((((v_x1_u32r >> 15) * (v_x1_u32r >> 15)) >> 7) * ((int32_t)sensor->config.dig_H1)) >> 4));
-
-	v_x1_u32r = (v_x1_u32r < 0) ? 0 : v_x1_u32r;
-	v_x1_u32r = (v_x1_u32r > 419430400) ? 419430400 : v_x1_u32r;
-
-	// Bosh oryginalnie przesuwa w prawo o 12 bitów, aby uciąć na formacie Q22.10
-	// Aby pozbyć się formatu Q i od razu zrzucić to do zwykłego uint8_t (0-100%),
-	// dokładamy przesunięcie o 10 (odpowiada podzieleniu przez 1024), łącznie >> 22
-	return (uint8_t)(v_x1_u32r >> 22);
 }
 
 bme_status_t bme_ReadHum(bme_handle_t *sensor){
@@ -183,7 +169,7 @@ bme_status_t bme_ReadHum(bme_handle_t *sensor){
 }
 
 
-//	Trigger one sensor read in low power mode
+/* Low-power optimization function */
 bme_status_t bme_ForceMeasurement(bme_handle_t *sensor){
 	uint8_t config_data = 0x21;
 
