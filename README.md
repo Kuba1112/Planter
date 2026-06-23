@@ -23,4 +23,14 @@ controlled with buttons.
 1. Get your new potted plant then go to `Settings > Callibration`. 
 2. Take dry and wet soil callibrating measurements.
 3. Wait for first soil dry out, and when you decide it is appropriate moment for plant watering just go to  `Settings > Set Watering Point`. 
-4. Now device will always water your plant at chosen soil humidity percentage. All you need to do is make sure water is provided for water pump! 
+4. Now device will always water your plant at chosen soil humidity percentage. All you need to do is make sure water is provided for water pump!
+
+### Planter v1.0 
+<table border="0">
+  <tr>
+    <td><img src="https://github.com/user-attachments/assets/2c7e1b37-ecd7-4d7e-af04-37477bce8162" width="400" alt="Planter 1"></td>
+    <td><img src="https://github.com/user-attachments/assets/0c07f65e-2f88-4aee-a04d-450c1952be42" width="400" alt="Planter 2"></td>
+  </tr>
+</table>
+
+PCB version with more features on the way...
