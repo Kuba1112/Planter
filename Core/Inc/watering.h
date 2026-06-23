@@ -10,9 +10,8 @@
 
 // ---------------------------------------------- includes ----------------------------------------
 #include <stdint.h>
-#include "main.h"
 #include "LCD_Lib.h"
-#include "AppLogic.h"
+
 
 // ---------------------------------------------- types -------------------------------------------
 typedef struct{
@@ -32,6 +31,9 @@ typedef struct{
 
 } sensor_handle_t;
 
+// ---------------------------------------------- variables ---------------------------------------
+extern sensor_handle_t sensor;
+
 // ---------------------------------------------- functions ---------------------------------------
 void hum_get_p(sensor_handle_t *sensor, uint16_t raw_val);
 
@@ -39,5 +41,4 @@ uint16_t watering_point_get_raw(sensor_handle_t *sensor);
 
 void Watering_StartProcedure(sensor_handle_t *sens, lcd_handle_t *lcd);
 
-extern sensor_handle_t sensor;
 #endif /* SRC_WATERING_H_ */

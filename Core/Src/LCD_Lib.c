@@ -1,6 +1,10 @@
+// --------------------------------------------------- includes ---------------------------------------------------
 #include "LCD_Lib.h"
+
 #include <stdio.h>
 #include "Wrappers.h"
+
+// --------------------------------------------------- constants ---------------------------------------------------
 
 /* ---------------------------------------------------
  * ---------------APPLICATION CONSTANTS --------------
@@ -245,6 +249,8 @@ const uint8_t Battery_Bitmap[] = {
 		0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x31, 0x10, 0x1f, 0x0f, 0x00, 0x00, 0x00, 0x00,
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
+
+// -------------------------------------------------------- functions ----------------------------------------------
 
 /* ---------------------------------------------------
  * ---------------STATIC FUNCTIONS -------------------
@@ -531,12 +537,12 @@ lcd_status_t LCD_PrintDetailsScreen(lcd_handle_t *lcd, uint8_t volts, uint8_t ce
     LCD_SetCursor(lcd, 2, 2);
     LCD_PrintString(lcd, "watered: ");
 
-    char lcd_buffer[16];
+    char lcd_buffer[20];
 	snprintf(lcd_buffer, sizeof(lcd_buffer), "%dh ago", time);
 	LCD_SetCursor(lcd, 3, 2);
 	LCD_PrintString(lcd, lcd_buffer);
 
-	snprintf(lcd_buffer, sizeof(lcd_buffer), "Battery:%lu.%02luV ", volts, cents);
+	snprintf(lcd_buffer, sizeof(lcd_buffer), "Battery:%u.%02uV ", volts, cents);
 	LCD_SetCursor(lcd, 5, 2);
 	LCD_PrintString(lcd, lcd_buffer);
 

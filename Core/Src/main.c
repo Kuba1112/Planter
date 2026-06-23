@@ -21,10 +21,6 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "LCD_Lib.h"
-#include "BME280.h"
-#include "watering.h"
-#include "settings.h"
 #include "AppLogic.h"
 /* USER CODE END Includes */
 
@@ -528,15 +524,8 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-extern volatile SystemState_t CurrentState;
 
-extern volatile uint8_t rtc_wakeup_flag;
-extern volatile uint8_t bme_read_flag;
-extern volatile uint8_t adc_read_flag;
-extern volatile uint8_t user_wakeup_flag;
-extern volatile uint8_t user_settings_flag;
-extern volatile uint8_t user_details_flag;
-
+// -------------------------------------------------------- callbacks ----------------------------------------------
 
 //	TIMER CALLBACK FOR SENSOR IN INT MODE
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc1){
@@ -568,8 +557,6 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 		}
 	}
 }
-
-
 
 //	CALLBACK FOR ADC WATERING LEVEL DETECTION IN INT MODE
 void HAL_ADC_LevelOutOfWindowCallback(ADC_HandleTypeDef* hadc1){

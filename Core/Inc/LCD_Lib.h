@@ -38,6 +38,9 @@ typedef enum {
 	LCD_BUSY		= 0x03
 } lcd_status_t;
 
+// ---------------------------------------------- variables ---------------------------------------
+extern lcd_handle_t lcd_screen;
+
 // ---------------------------------------------- functions ---------------------------------------
 lcd_status_t LCD_Clear(lcd_handle_t *disp);
 
@@ -67,6 +70,5 @@ lcd_status_t LCD_SoakingScreen(lcd_handle_t *disp);
 
 lcd_status_t LCD_PrintDetailsScreen(lcd_handle_t *lcd, uint8_t volts, uint8_t cents,  int16_t time);
 
-extern lcd_handle_t lcd_screen;
 
 #endif /* SRC_LCD_LIB_H_ */

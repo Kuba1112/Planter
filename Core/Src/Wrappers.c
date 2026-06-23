@@ -8,6 +8,8 @@
 #include "Wrappers.h"
 #include "main.h"
 
+// -------------------------------------------------------- functions ----------------------------------------------
+
 //		WRAPPER FUNCTIONS FOR STM32
 
 int8_t STM32_I2C_Read_Wrapper(uint8_t dev_addr, uint16_t reg_addr, uint8_t *data, uint16_t len){

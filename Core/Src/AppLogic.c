@@ -1,32 +1,21 @@
-/*
- * AppLogic.c
- *
- *  Created on: May 16, 2026
- *      Author: kubal
- */
-
-
+// --------------------------------------------------- includes ---------------------------------------------------
 #include "AppLogic.h"
+
 #include "LCD_Lib.h"
 #include "BME280.h"
 #include "watering.h"
 #include "settings.h"
 #include "helpers.h"
+#include "main.h"
 
 #include <stdio.h>
 
-
-extern bme_handle_t bme280;
-extern lcd_handle_t lcd_screen;
-extern sensor_handle_t sensor;
-extern TIM_HandleTypeDef htim3;
-extern ADC_HandleTypeDef hadc1;
-extern RTC_HandleTypeDef hrtc;
-
+// -------------------------------------------------------- variables ----------------------------------------------
+/* State init */
 volatile SystemState_t CurrentState = STATE_NORMAL_RUN;
-static uint32_t last_activity_time = 0;
+uint32_t last_activity_time = 0;
 
-//	FLAGS
+/* System flags */
 volatile uint8_t bme_read_flag = 0;
 volatile uint8_t user_wakeup_flag = 0;
 volatile uint8_t adc_read_flag = 0;
@@ -34,84 +23,11 @@ volatile uint8_t rtc_wakeup_flag = 0;
 volatile uint8_t user_settings_flag = 0;
 volatile uint8_t user_details_flag = 0;
 
-extern void SystemClock_Config(void);
+// -------------------------------------------------------- functions ----------------------------------------------
 
-/*
- * STATIC FUNCTIONS
- */
-
-//	Enables ADC/Timer interrupt mode for NORMAL_RUN entry
-static void AppLogic_PeripheralsINTEnable(void){
-	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_SET);
-	HAL_Delay(100);
-
-	HAL_ADCEx_Calibration_Start(&hadc1);
-	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_ADC_Start_IT(&hadc1);
-
-	__HAL_TIM_SET_COUNTER(&htim3, 0);
-	__HAL_TIM_CLEAR_IT(&htim3, TIM_IT_UPDATE);
-	HAL_TIM_Base_Start_IT(&htim3);
-}
-
-//	Disables ADC/Timer interrupt mode for SLEEP/MENU/WATERING entry
-static void AppLogic_PeripheralsINTDisable(void){
-	HAL_TIM_Base_Stop_IT(&htim3);
-	HAL_ADC_Stop_IT(&hadc1);
-	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_RESET);
-}
-
-//	Enables ADC/Timer polling mode for RTC wakeup
-static void AppLogic_PerpiheralsPollingEnable(void) {
-	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_SET);
-	HAL_Delay(100);
-
-	HAL_ADCEx_Calibration_Start(&hadc1);
-	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_ADC_Start(&hadc1);
-
-	__HAL_TIM_SET_COUNTER(&htim3, 450);
-	HAL_TIM_Base_Start(&htim3);
-}
-
-//	Disables ADC/Timer polling mode for deep sleep
-static void AppLogic_PerpiheralsPollingDisable(void) {
-	HAL_TIM_Base_Stop(&htim3);
-	HAL_ADC_Stop(&hadc1);
-	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_RESET);
-}
-
-/*
- * Details screen can be opened while in NORMAL_RUN, user needs to click BUTTON_B.
- * BUTTON_B click closes details screen and device is back in NORMAL_RUN loop.
- *
- */
-static void AppLogic_DetailsScreen(sensor_handle_t *sens, lcd_handle_t *lcd){
-
-	/* Trigger ADC read for battery voltage and calculate battery percentage */
-	uint16_t batt = Get_BatteryLevel();		// Returns 3 digits
-	uint8_t volts = batt / 100;
-	uint8_t cents = batt % 100;
-	/* Get last saved RTC value while device was watering, calculate passed time */
-	uint32_t time = (int16_t)Get_Last_Watering(sens);
-
-	/* Print screen background, batt&time */
-	LCD_Clear(lcd);
-	LCD_PrintDetailsScreen(lcd, volts, cents, time);
-
-	/* Wait for button press to quit */
-	while(1){
-		if(is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin)){
-			LCD_Clear(lcd);
-			LCD_LoadHomeScreen(&lcd_screen);
-			last_activity_time = HAL_GetTick();
-			break;
-		}
-	}
-}
-
+/* ---------------------------------------------------
+ * ---------------STATIC FUNCTIONS -------------------
+ * --------------------------------------------------- */
 
 /*
  * 	Happens when:	- Device Start, - User wakeup button press
@@ -263,11 +179,9 @@ static void AppLogic_SettingsMenuModeHandler(void){
 }
 
 
-
-/*
- * MAIN FUNCTIONS
- */
-
+/* ---------------------------------------------------
+ * ---------------PUBLIC FUNCTIONS -------------------
+ * --------------------------------------------------- */
 
 /*
  * Program initiazation function
@@ -277,6 +191,9 @@ static void AppLogic_SettingsMenuModeHandler(void){
 void AppLogic_Init(void) {
 	//	Load user settings
 	Load_From_Flash(&sensor);
+
+	sensor.calib_min = 1400;
+	sensor.calib_max = 4065;
 
 	//	ADC initial config
 	hadc1.Instance->HTR = watering_point_get_raw(&sensor);
@@ -294,7 +211,6 @@ void AppLogic_Init(void) {
     CurrentState = STATE_NORMAL_RUN;
     last_activity_time = HAL_GetTick();
 }
-
 
 /*
  * 	Main while loop operating modes
@@ -319,4 +235,3 @@ void AppLogic_RunStateMachine(void) {
 			break;
 	  }
 }
-

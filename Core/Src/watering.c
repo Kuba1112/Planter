@@ -1,6 +1,10 @@
+// --------------------------------------------------- includes ---------------------------------------------------
 #include "watering.h"
 #include <stdio.h>
 #include "helpers.h"
+#include "AppLogic.h"
+#include "main.h"
+// -------------------------------------------------------- functions ----------------------------------------------
 
 /* ---------------------------------------------------
  * ---------------STATIC FUNCTIONS -------------------
@@ -31,7 +35,7 @@ static void Watering_SoakingDelay(sensor_handle_t *sens, lcd_handle_t *lcd){
 	LCD_Clear(lcd);
 }
 
-static void Watering_PumpOnDelay(sensor_handle_t *sens, lcd_handle_t *lcd){
+__attribute__((unused)) static void Watering_PumpOnDelay(sensor_handle_t *sens, lcd_handle_t *lcd){
 
 	//	Delay animation
 	LCD_WateringScreen(lcd);

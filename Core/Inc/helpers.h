@@ -1,6 +1,6 @@
 /**
  * @file    helpers.h
- * @brief   Set of useful hardware specific functions
+ * @brief   Set of useful hardware specific functions used jn other modules
  * @details Debug functions, gpio, memory, peripherals
  *
  *
@@ -12,10 +12,8 @@
 #include "main.h"
 #include <stdint.h>
 #include "watering.h"
+#include "AppLogic.h"
 
-extern I2C_HandleTypeDef hi2c1;
-extern RTC_HandleTypeDef hrtc;
-extern ADC_HandleTypeDef hadc1;
 // ---------------------------------------------- defines -----------------------------------------
 //	FLASH variables addresses
 
@@ -44,5 +42,12 @@ uint32_t Get_Last_Watering(sensor_handle_t *sensor);
 
 uint16_t Get_BatteryLevel(void);
 int16_t Get_LastWateringTime(void);
+
+void AppLogic_PeripheralsINTEnable(void);
+void AppLogic_PeripheralsINTDisable(void);
+void AppLogic_PerpiheralsPollingEnable(void);
+void AppLogic_PerpiheralsPollingDisable(void);
+
+void AppLogic_DetailsScreen(sensor_handle_t *sens, lcd_handle_t *lcd);
 
 #endif /* INC_HELPERS_H_ */

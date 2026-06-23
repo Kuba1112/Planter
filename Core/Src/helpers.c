@@ -1,4 +1,12 @@
+// --------------------------------------------------- includes ---------------------------------------------------
 #include "helpers.h"
+
+// -------------------------------------------------------- variables ----------------------------------------------
+extern I2C_HandleTypeDef hi2c1;
+extern RTC_HandleTypeDef hrtc;
+extern ADC_HandleTypeDef hadc1;
+
+// -------------------------------------------------------- functions ----------------------------------------------
 
 /* ---------------------------------------------------
  * ---------------PUBLIC FUNCTIONS -------------------
@@ -167,8 +175,78 @@ uint16_t Get_BatteryLevel(void){
 	return v_bat;
 }
 
+//	Enables ADC/Timer interrupt mode for NORMAL_RUN entry
+void AppLogic_PeripheralsINTEnable(void){
+	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_SET);
+	HAL_Delay(100);
 
+	HAL_ADCEx_Calibration_Start(&hadc1);
+	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
+	HAL_ADC_Start_IT(&hadc1);
 
+	__HAL_TIM_SET_COUNTER(&htim3, 0);
+	__HAL_TIM_CLEAR_IT(&htim3, TIM_IT_UPDATE);
+	HAL_TIM_Base_Start_IT(&htim3);
+}
+
+//	Disables ADC/Timer interrupt mode for SLEEP/MENU/WATERING entry
+void AppLogic_PeripheralsINTDisable(void){
+	HAL_TIM_Base_Stop_IT(&htim3);
+	HAL_ADC_Stop_IT(&hadc1);
+	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
+	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_RESET);
+}
+
+//	Enables ADC/Timer polling mode for RTC wakeup
+void AppLogic_PerpiheralsPollingEnable(void) {
+	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_SET);
+	HAL_Delay(100);
+
+	HAL_ADCEx_Calibration_Start(&hadc1);
+	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
+	HAL_ADC_Start(&hadc1);
+
+	__HAL_TIM_SET_COUNTER(&htim3, 450);
+	HAL_TIM_Base_Start(&htim3);
+}
+
+//	Disables ADC/Timer polling mode for deep sleep
+void AppLogic_PerpiheralsPollingDisable(void) {
+	HAL_TIM_Base_Stop(&htim3);
+	HAL_ADC_Stop(&hadc1);
+	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
+	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_RESET);
+}
+
+/*
+ * Details screen can be opened while in NORMAL_RUN, user needs to click BUTTON_B.
+ * BUTTON_B click closes details screen and device is back in NORMAL_RUN loop.
+ *
+ */
+void AppLogic_DetailsScreen(sensor_handle_t *sens, lcd_handle_t *lcd){
+
+	/* Trigger ADC read for battery voltage and calculate battery percentage */
+	uint16_t batt = Get_BatteryLevel();		// Returns 3 digits
+	uint8_t volts = batt / 100;
+	uint8_t cents = batt % 100;
+
+	/* Get last saved RTC value while device was watering, calculate passed time */
+	uint32_t time = (int16_t)Get_Last_Watering(sens);
+
+	/* Print screen background, batt&time */
+	LCD_Clear(lcd);
+	LCD_PrintDetailsScreen(lcd, volts, cents, time);
+
+	/* Wait for button press to quit */
+	while(1){
+		if(is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin)){
+			LCD_Clear(lcd);
+			LCD_LoadHomeScreen(&lcd_screen);
+			last_activity_time = HAL_GetTick();
+			break;
+		}
+	}
+}
 
 
 

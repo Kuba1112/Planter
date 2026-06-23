@@ -1,6 +1,15 @@
+// --------------------------------------------------- includes ---------------------------------------------------
 #include "settings.h"
 
 #include <stdio.h>
+#include "main.h"
+#include "helpers.h"
+
+// -------------------------------------------------------- variables ----------------------------------------------
+extern ADC_HandleTypeDef hadc1;
+extern volatile uint8_t adc_read_flag;
+
+// -------------------------------------------------------- functions ----------------------------------------------
 
 /* ---------------------------------------------------
  * ---------------STATIC FUNCTIONS -------------------
@@ -18,6 +27,11 @@ static void handle_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
 	LCD_PrintString(disp, "Continue->O button");
 
 	while(1){
+		if(adc_read_flag == 1){
+			adc_read_flag = 0;
+			sensor->hum_raw = HAL_ADC_GetValue(&hadc1);
+		}
+
 		if(is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)){
 			sensor->calib_max = sensor->hum_raw;
 			break;
@@ -36,6 +50,11 @@ static void handle_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
 	LCD_PrintString(disp, "Continue->O button");
 
 	while(1){
+		if(adc_read_flag == 1){
+			adc_read_flag = 0;
+			sensor->hum_raw = HAL_ADC_GetValue(&hadc1);
+		}
+
 		if(is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)){
 			sensor->calib_min = sensor->hum_raw;
 			break;

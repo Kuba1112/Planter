@@ -69,6 +69,9 @@ typedef enum {
 	BME_BUSY		= 0x04
 } bme_status_t;
 
+// ---------------------------------------------- variables ---------------------------------------
+extern bme_handle_t bme280;
+
 // ---------------------------------------------- functions ---------------------------------------
 /* Sensor API */
 bme_status_t bme_Init(bme_handle_t *sensor);
@@ -76,5 +79,4 @@ bme_status_t bme_ReadTemp(bme_handle_t *sensor);
 bme_status_t bme_ReadHum(bme_handle_t *sensor);
 bme_status_t bme_ForceMeasurement(bme_handle_t *sensor);
 
-extern bme_handle_t bme280;
 #endif /* SRC_BME280_H_ */

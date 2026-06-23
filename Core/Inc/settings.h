@@ -13,10 +13,6 @@
 // ---------------------------------------------- includes ----------------------------------------
 #include "LCD_Lib.h"
 #include "watering.h"
-#include "main.h"
-#include "helpers.h"
-
-extern ADC_HandleTypeDef hadc1;
 
 // ---------------------------------------------- defines -----------------------------------------
 
