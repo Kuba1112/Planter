@@ -48,6 +48,6 @@ void AppLogic_PeripheralsINTDisable(void);
 void AppLogic_PerpiheralsPollingEnable(void);
 void AppLogic_PerpiheralsPollingDisable(void);
 
-void AppLogic_DetailsScreen(sensor_handle_t *sens, lcd_handle_t *lcd);
+void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd);
 
 #endif /* INC_HELPERS_H_ */

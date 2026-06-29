@@ -11,7 +11,7 @@
 #define SRC_SETTINGS_H_
 
 // ---------------------------------------------- includes ----------------------------------------
-#include "LCD_Lib.h"
+#include "Lcd.h"
 #include "watering.h"
 
 // ---------------------------------------------- defines -----------------------------------------
@@ -24,6 +24,6 @@ enum settings{
 };
 
 // ---------------------------------------------- functions ---------------------------------------
-void settings_menu(sensor_handle_t *sensor, lcd_handle_t *disp);
+void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp);
 
 #endif /* SRC_SETTINGS_H_ */

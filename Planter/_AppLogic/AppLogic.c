@@ -1,8 +1,8 @@
 // --------------------------------------------------- includes ---------------------------------------------------
 #include "AppLogic.h"
 
-#include "LCD_Lib.h"
-#include "BME280.h"
+#include "Lcd.h"
+#include "air_sens.h"
 #include "watering.h"
 #include "settings.h"
 #include "helpers.h"
@@ -38,10 +38,7 @@ static void AppLogic_NormalRunHandler(void){
 	//	Timer interrupt for BME280 values read
 	if (bme_read_flag == 1) {
 		bme_read_flag = 0;
-		bme_ForceMeasurement(&bme280);
-		HAL_Delay(10);
-		bme_ReadTemp(&bme280);
-		bme_ReadHum(&bme280);
+		AirSens_ReadValues();
 	}
 	//	Timer interrupt for moisture sensor value read
 	if (adc_read_flag == 1){
@@ -65,7 +62,7 @@ static void AppLogic_NormalRunHandler(void){
 
 	//	Polling for 60 seconds no activity -> device sleep
 	if (HAL_GetTick() - last_activity_time > INACTIVITY_TIME*1000){
-		LCD_Sleep(&lcd_screen);
+		SH1106_Sleep(&lcd_screen);
 		AppLogic_PeripheralsINTDisable();
 
 		//	Go to sleep
@@ -99,7 +96,7 @@ static void AppLogic_SleepModeHandler(void){
 		user_wakeup_flag = 0;
 
 		AppLogic_PeripheralsINTEnable();
-		LCD_Wakeup(&lcd_screen);
+		SH1106_Wakeup(&lcd_screen);
 		last_activity_time = HAL_GetTick();
 		CurrentState = STATE_NORMAL_RUN;
 
@@ -122,8 +119,8 @@ static void AppLogic_SleepModeHandler(void){
 		    	AppLogic_PerpiheralsPollingDisable();
 		    	AppLogic_PeripheralsINTEnable();
 
-		    	LCD_Wakeup(&lcd_screen);
-		    	LCD_Clear(&lcd_screen);
+		    	SH1106_Wakeup(&lcd_screen);
+		    	SH1106_Clear(&lcd_screen);
 				CurrentState = STATE_WATERING;
 				return;
 			}
@@ -192,8 +189,8 @@ void AppLogic_Init(void) {
 	//	Load user settings
 	Load_From_Flash(&sensor);
 
-	sensor.calib_min = 1400;
-	sensor.calib_max = 4065;
+//	sensor.calib_min = 1400;
+//	sensor.calib_max = 4065;
 
 	//	ADC initial config
 	hadc1.Instance->HTR = watering_point_get_raw(&sensor);
@@ -202,11 +199,11 @@ void AppLogic_Init(void) {
 	AppLogic_PeripheralsINTEnable();
 
 	//	Set up LCD
-	LCD_Init(&lcd_screen);
+	SH1106_Init(&lcd_screen);
 
 	LCD_LoadHomeScreen(&lcd_screen);
 	//	Set up BME280
-	bme_Init(&bme280);
+	AirSens_Init();
 
     CurrentState = STATE_NORMAL_RUN;
     last_activity_time = HAL_GetTick();

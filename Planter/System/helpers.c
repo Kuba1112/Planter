@@ -98,7 +98,7 @@ void Load_From_Flash(sensor_handle_t *sensor) {
         sensor->calib_max = 4065;
         sensor->watering_point = 30;
         sensor->watering_time = 3;
-        sensor->last_watering = 0;
+        sensor->last_watering = (hrtc.Instance->CNTH << 16) | hrtc.Instance->CNTL;
 
     } else {
     	//	If memory has data - load
@@ -106,7 +106,11 @@ void Load_From_Flash(sensor_handle_t *sensor) {
         sensor->calib_max = saved_calib_max;
         sensor->watering_point = saved_wtr_pt;
         sensor->watering_time = saved_wtr_t;
-        sensor->last_watering = saved_last_wtr;
+        if (saved_last_wtr == 0xFFFFFFFF || saved_last_wtr == 0) {
+            sensor->last_watering = (hrtc.Instance->CNTH << 16) | hrtc.Instance->CNTL;
+        } else {
+            sensor->last_watering = saved_last_wtr;
+        }
     }
 }
 
@@ -149,7 +153,7 @@ uint32_t Get_Last_Watering(sensor_handle_t *sensor){
 	uint32_t low  = hrtc.Instance->CNTL;
 	uint32_t current_counter = (high << 16) | low;
 
-	if (current_counter - sensor->last_watering < 0){
+	if (current_counter < sensor->last_watering){
 		return 0;
 	}
 
@@ -223,7 +227,7 @@ void AppLogic_PerpiheralsPollingDisable(void) {
  * BUTTON_B click closes details screen and device is back in NORMAL_RUN loop.
  *
  */
-void AppLogic_DetailsScreen(sensor_handle_t *sens, lcd_handle_t *lcd){
+void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd){
 
 	/* Trigger ADC read for battery voltage and calculate battery percentage */
 	uint16_t batt = Get_BatteryLevel();		// Returns 3 digits
@@ -234,13 +238,13 @@ void AppLogic_DetailsScreen(sensor_handle_t *sens, lcd_handle_t *lcd){
 	uint32_t time = (int16_t)Get_Last_Watering(sens);
 
 	/* Print screen background, batt&time */
-	LCD_Clear(lcd);
+	SH1106_Clear(lcd);
 	LCD_PrintDetailsScreen(lcd, volts, cents, time);
 
 	/* Wait for button press to quit */
 	while(1){
 		if(is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin)){
-			LCD_Clear(lcd);
+			SH1106_Clear(lcd);
 			LCD_LoadHomeScreen(&lcd_screen);
 			last_activity_time = HAL_GetTick();
 			break;

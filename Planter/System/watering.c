@@ -4,6 +4,7 @@
 #include "helpers.h"
 #include "AppLogic.h"
 #include "main.h"
+
 // -------------------------------------------------------- functions ----------------------------------------------
 
 /* ---------------------------------------------------
@@ -13,7 +14,7 @@ extern volatile uint8_t adc_read_flag;
 extern ADC_HandleTypeDef hadc1;
 extern TIM_HandleTypeDef htim2;
 
-static void Watering_SoakingDelay(sensor_handle_t *sens, lcd_handle_t *lcd){
+static void Watering_SoakingDelay(sensor_handle_t *sens, sh1106_handle_t *lcd){
 
 	LCD_SoakingScreen(lcd);
 
@@ -32,10 +33,10 @@ static void Watering_SoakingDelay(sensor_handle_t *sens, lcd_handle_t *lcd){
 		HAL_Delay(100);
 	}
 
-	LCD_Clear(lcd);
+	SH1106_Clear(lcd);
 }
 
-__attribute__((unused)) static void Watering_PumpOnDelay(sensor_handle_t *sens, lcd_handle_t *lcd){
+__attribute__((unused)) static void Watering_PumpOnDelay(sensor_handle_t *sens, sh1106_handle_t *lcd){
 
 	//	Delay animation
 	LCD_WateringScreen(lcd);
@@ -43,12 +44,12 @@ __attribute__((unused)) static void Watering_PumpOnDelay(sensor_handle_t *sens, 
 		char lcd_buffer[16];
 		snprintf(lcd_buffer, sizeof(lcd_buffer), "%d s ", i);
 
-	    LCD_SetCursor(lcd, 4, 2);
-	    LCD_PrintString(lcd, lcd_buffer);
+	    SH1106_SetCursor(lcd, 4, 2);
+	    SH1106_PrintString(lcd, lcd_buffer);
 
 	    HAL_Delay(1000);
 	}
-	LCD_Clear(lcd);
+	SH1106_Clear(lcd);
 
 }
 
@@ -56,46 +57,12 @@ __attribute__((unused)) static void Watering_PumpOnDelay(sensor_handle_t *sens, 
  * ---------------PUBLIC FUNCTIONS -------------------
  * --------------------------------------------------- */
 
-//		returns humidity percentage
-void hum_get_p(sensor_handle_t *sensor, uint16_t raw_val){
-
-	sensor->hum_raw = raw_val;
-
-	if(raw_val <= sensor->calib_min){
-		sensor->hum_p = 100;
-		return;
-	}
-	if(raw_val >= sensor->calib_max){
-		sensor->hum_p = 0;
-		return;
-	}
-
-	uint32_t numerator = (sensor->calib_max - raw_val) * 100;
-	uint32_t denominator = (sensor->calib_max - sensor->calib_min);
-
-	if (denominator == 0) {
-		sensor->hum_p = 0;
-	    return;
-	}
-
-	sensor->hum_p = (uint16_t)(numerator / denominator);
-
-}
-
-uint16_t watering_point_get_raw(sensor_handle_t *sensor){
-	uint16_t range = sensor->calib_max - sensor->calib_min;
-
-	uint16_t raw_val = sensor->calib_max - (((uint32_t)sensor->watering_point * range) / 100);
-
-	return raw_val;
-}
-
 /*	Function responsible for watering plant to appropriate level:
  *  1. Pump on
  * 	2. Wait for water to soak in moisture (sensor value stabilized)
  * 	3. Check percentage level - if not fully watered -> repeat
  */
-void Watering_StartProcedure(sensor_handle_t *sens, lcd_handle_t *lcd){
+void Watering_StartProcedure(sensor_handle_t *sens, sh1106_handle_t *lcd){
 	uint8_t water_good_flag = 0;
 
 	while(water_good_flag == 0){
@@ -116,7 +83,7 @@ void Watering_StartProcedure(sensor_handle_t *sens, lcd_handle_t *lcd){
 		//	Water pump OFF
 		__HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, 0);
 		HAL_TIM_PWM_Stop(&htim2, TIM_CHANNEL_4);
-		LCD_Clear(lcd);
+		SH1106_Clear(lcd);
 
 		// Soaking delay
 		Watering_SoakingDelay(sens, lcd);
@@ -136,32 +103,3 @@ void Watering_StartProcedure(sensor_handle_t *sens, lcd_handle_t *lcd){
 	Save_To_Flash(sens);
 	__enable_irq();
 }
-
-
-/*
- * ==============================	INIT	==============================
- */
-
-sensor_handle_t sensor = {
-
-	.hum_raw = 0,				//	raw ADC sensor value
-	.hum_p = 0,					//	ADC value converted to 0-100 scale
-
-	.calib_min = 0,
-	.calib_max = 4095,
-
-	.watering_point = 50,
-	.watering_time = 3,
-
-	.last_watering = 0,
-};
-
-
-
-
-
-
-
-
-
-

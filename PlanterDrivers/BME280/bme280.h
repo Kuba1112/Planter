@@ -1,25 +1,10 @@
-/**
- * @file    BME280.h
- * @brief   BME280 temperature & air humidity sensor module - simple init and read the values functions
- * @details Contains portable sensor driver, sensor handle requires pointer to HAL i2c and delay functions
- *
- */
-#ifndef SRC_BME280_H_
-#define SRC_BME280_H_
+#ifndef BME280_H_
+#define BME280_H_
 
 // ---------------------------------------------- includes ----------------------------------------
 #include <stdint.h>
 
-// ---------------------------------------------- defines -----------------------------------------
-
-
 // ---------------------------------------------- types -------------------------------------------
-
-/*	Pointer to i2c read/write HAL functions */
-typedef int8_t (*bme_ReadPtr)(uint8_t dev_addr, uint16_t reg_addr, uint8_t *data, uint16_t len);
-typedef int8_t (*bme_WritePtr)(uint8_t dev_addr, uint16_t reg_addr, uint8_t *data, uint16_t len);
-/* 	Delay function pointer         */
-typedef void(*bme_Delay)(uint32_t delay);
 
 //		MEASUREMENT CONFIGURATION PARAMETERS
 typedef struct {
@@ -45,11 +30,6 @@ typedef struct {
 typedef struct{
 	uint8_t i2c_address;			// sensors' I2C address
 
-	bme_ReadPtr read_reg;			// pointer to register read function
-	bme_WritePtr write_reg;			// pointer to register write function
-
-	bme_Delay delay_ms;				// pointer to delay function
-
 	bme_config_t config;			// sensors' settings
 
 
@@ -69,9 +49,6 @@ typedef enum {
 	BME_BUSY		= 0x04
 } bme_status_t;
 
-// ---------------------------------------------- variables ---------------------------------------
-extern bme_handle_t bme280;
-
 // ---------------------------------------------- functions ---------------------------------------
 /* Sensor API */
 bme_status_t bme_Init(bme_handle_t *sensor);
@@ -79,4 +56,4 @@ bme_status_t bme_ReadTemp(bme_handle_t *sensor);
 bme_status_t bme_ReadHum(bme_handle_t *sensor);
 bme_status_t bme_ForceMeasurement(bme_handle_t *sensor);
 
-#endif /* SRC_BME280_H_ */
+#endif /* BME280_H_ */

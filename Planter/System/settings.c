@@ -15,16 +15,16 @@ extern volatile uint8_t adc_read_flag;
  * ---------------STATIC FUNCTIONS -------------------
  * --------------------------------------------------- */
 
-static void handle_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
+static void handle_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
 
 	//		GET MAX SENSOR READ
-	LCD_Clear(disp);
-	LCD_SetCursor(disp, 1,10);
-	LCD_PrintString(disp, "Please, take DRY");
-	LCD_SetCursor(disp, 2,10);
-	LCD_PrintString(disp, "sensor measurement");
-	LCD_SetCursor(disp, 4,10);
-	LCD_PrintString(disp, "Continue->O button");
+	SH1106_Clear(disp);
+	SH1106_SetCursor(disp, 1,10);
+	SH1106_PrintString(disp, "Please, take DRY");
+	SH1106_SetCursor(disp, 2,10);
+	SH1106_PrintString(disp, "sensor measurement");
+	SH1106_SetCursor(disp, 4,10);
+	SH1106_PrintString(disp, "Continue->O button");
 
 	while(1){
 		if(adc_read_flag == 1){
@@ -41,13 +41,13 @@ static void handle_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
 	HAL_Delay(150);
 
 	//		GET MIN SENSOR READ
-	LCD_Clear(disp);
-	LCD_SetCursor(disp, 1,10);
-	LCD_PrintString(disp, "Please, take WATERED");
-	LCD_SetCursor(disp, 2,10);
-	LCD_PrintString(disp, "sensor measurement");
-	LCD_SetCursor(disp, 4,10);
-	LCD_PrintString(disp, "Continue->O button");
+	SH1106_Clear(disp);
+	SH1106_SetCursor(disp, 1,10);
+	SH1106_PrintString(disp, "Please, take WATERED");
+	SH1106_SetCursor(disp, 2,10);
+	SH1106_PrintString(disp, "sensor measurement");
+	SH1106_SetCursor(disp, 4,10);
+	SH1106_PrintString(disp, "Continue->O button");
 
 	while(1){
 		if(adc_read_flag == 1){
@@ -64,22 +64,22 @@ static void handle_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
 	HAL_Delay(150);
 
 	//		CALLIBRATION FINISHED
-	LCD_Clear(disp);
-	LCD_SetCursor(disp,4,40);
-	LCD_PrintString(disp, "Callibration");
-	LCD_SetCursor(disp,5,40);
-	LCD_PrintString(disp, "complete!");
+	SH1106_Clear(disp);
+	SH1106_SetCursor(disp,4,40);
+	SH1106_PrintString(disp, "Callibration");
+	SH1106_SetCursor(disp,5,40);
+	SH1106_PrintString(disp, "complete!");
 	HAL_Delay(2000);
 }
 
-static void ask_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
-	LCD_Clear(disp);
-	LCD_SetCursor(disp,1,2);
-	LCD_PrintString(disp, "Do you want to");
-	LCD_SetCursor(disp,2,2);
-	LCD_PrintString(disp, "begin callibration?");
-	LCD_SetCursor(disp,4,2);
-	LCD_PrintString(disp, "YES(UP) <-> NO(DOWN)");
+static void ask_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
+	SH1106_Clear(disp);
+	SH1106_SetCursor(disp,1,2);
+	SH1106_PrintString(disp, "Do you want to");
+	SH1106_SetCursor(disp,2,2);
+	SH1106_PrintString(disp, "begin callibration?");
+	SH1106_SetCursor(disp,4,2);
+	SH1106_PrintString(disp, "YES(UP) <-> NO(DOWN)");
 
 	while(1){
 		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin)){
@@ -99,8 +99,8 @@ static void ask_callibration(sensor_handle_t *sensor, lcd_handle_t *disp){
  * ---------------PUBLIC FUNCTIONS -------------------
  * --------------------------------------------------- */
 
-void settings_menu(sensor_handle_t *sensor, lcd_handle_t *disp){
-	LCD_Clear(disp);
+void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
+	SH1106_Clear(disp);
 	HAL_Delay(300);
 
 	uint8_t in_menu = 1;
@@ -112,8 +112,8 @@ void settings_menu(sensor_handle_t *sensor, lcd_handle_t *disp){
 	uint32_t last_lcd_refresh = 0;
 	char lcd_buffer[32];
 
-	LCD_SetCursor(disp, 1, 2);
-	LCD_PrintString(disp, "Settings");
+	SH1106_SetCursor(disp, 1, 2);
+	SH1106_PrintString(disp, "Settings");
 
 	while (in_menu) {
 		//		100ms resfresh rate
@@ -130,18 +130,18 @@ void settings_menu(sensor_handle_t *sensor, lcd_handle_t *disp){
 
 			//		Print callibration option
 			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Callibration: %d", cursor_cal, calib_mode);
-			LCD_SetCursor(disp, 3, 2);
-			LCD_PrintString(disp, lcd_buffer);
+			SH1106_SetCursor(disp, 3, 2);
+			SH1106_PrintString(disp, lcd_buffer);
 
 			//		Print watering_point setting
 			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Watering point:%3d%%", cursor_point, sensor->watering_point);
-			LCD_SetCursor(disp, 5, 2);
-			LCD_PrintString(disp, lcd_buffer);
+			SH1106_SetCursor(disp, 5, 2);
+			SH1106_PrintString(disp, lcd_buffer);
 
 			//		Print watering_time setting
 			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Watering time:%3ds", cursor_time, sensor->watering_time);
-			LCD_SetCursor(disp, 7, 2);
-			LCD_PrintString(disp, lcd_buffer);
+			SH1106_SetCursor(disp, 7, 2);
+			SH1106_PrintString(disp, lcd_buffer);
 
 
 		}
@@ -208,13 +208,13 @@ void settings_menu(sensor_handle_t *sensor, lcd_handle_t *disp){
 		if(calib_mode == 1){
 			ask_callibration(sensor, disp);
 			calib_mode = 0;
-			LCD_Clear(disp);
-			LCD_SetCursor(disp, 1, 10);
-			LCD_PrintString(disp, "Settings");
+			SH1106_Clear(disp);
+			SH1106_SetCursor(disp, 1, 10);
+			SH1106_PrintString(disp, "Settings");
 		}
 
 	}
 
-	LCD_Clear(disp);
+	SH1106_Clear(disp);
 }
 

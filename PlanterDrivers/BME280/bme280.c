@@ -1,8 +1,5 @@
-// --------------------------------------------------- includes ---------------------------------------------------
-#include "BME280.h"
-
-#include "stm32f1xx.h"
-#include "Wrappers.h"
+#include "bme280.h"
+#include "bme280_shim.h"
 
 // -------------------------------------------------------- functions ----------------------------------------------
 
@@ -18,17 +15,17 @@ static bme_status_t read_cal_data(bme_handle_t *sensor){
 	uint8_t calib_h[7];
 
 	//	Temperature callibration
-	if (sensor->read_reg(sensor->i2c_address, 0x88 , calib_t, 6) == 0){
+	if (bme280_i2c_read_shim(sensor, sensor->i2c_address, 0x88 , calib_t, 6) == 0){
 		sensor->config.dig_T1 = (uint16_t)((calib_t[1] << 8) | calib_t[0]);
 		sensor->config.dig_T2 = (int16_t) ((calib_t[3] << 8) | calib_t[2]);
 		sensor->config.dig_T3 = (int16_t) ((calib_t[5] << 8) | calib_t[4]);
 	}
 
 	//	Humidity callibration
-	if (sensor->read_reg(sensor->i2c_address, 0xA1 , &h1, 1) != 0) return BME_ERR_I2C;
+	if (bme280_i2c_read_shim(sensor, sensor->i2c_address, 0xA1 , &h1, 1) != 0) return BME_ERR_I2C;
 	sensor->config.dig_H1 = h1;
 
-	if (sensor->read_reg(sensor->i2c_address, 0xE1 , calib_h, 7) != 0) return BME_ERR_I2C;
+	if (bme280_i2c_read_shim(sensor, sensor->i2c_address, 0xE1 , calib_h, 7) != 0) return BME_ERR_I2C;
 	sensor->config.dig_H2 = (int16_t)((calib_h[1] << 8) | calib_h[0]);
 	sensor->config.dig_H3 = calib_h[2];
 
@@ -47,19 +44,19 @@ static bme_status_t sensor_wakeup(bme_handle_t *sensor){
 	//	IIR Filter off
 	//	SPI 3-wire off
 	//	= 0xA0 value to the register
-	config_data = 0xA0; if (sensor->write_reg(sensor->i2c_address, 0XF5, &config_data, 1) != 0) return BME_ERR_I2C;
+	config_data = 0xA0; if (bme280_i2c_write_shim(sensor, sensor->i2c_address, 0XF5, &config_data, 1) != 0) return BME_ERR_I2C;
 
 	//	CTRL_HUM REGISTER 0xF2
 	//	humidity oversampling x1
 	//	needs to be saved before CTRL_MEAS!!!
-	config_data = 0x01; if (sensor->write_reg(sensor->i2c_address, 0XF2, &config_data, 1) != 0) return BME_ERR_I2C;
+	config_data = 0x01; if (bme280_i2c_write_shim(sensor, sensor->i2c_address, 0XF2, &config_data, 1) != 0) return BME_ERR_I2C;
 
 	//	CTRL_MEAS REGISTER 0XF4
 	//	temperature oversampling x1
 	//	skip pressure measurement
 	//	FORCED MODE
 	//	= 0x23 value to the register
-	config_data = 0x20; if (sensor->write_reg(sensor->i2c_address, 0XF4, &config_data, 1) != 0) return BME_ERR_I2C;
+	config_data = 0x20; if (bme280_i2c_write_shim(sensor, sensor->i2c_address, 0XF4, &config_data, 1) != 0) return BME_ERR_I2C;
 
 	return BME_OK;
 }
@@ -69,7 +66,7 @@ static bme_status_t read_raw_temp(bme_handle_t *sensor, int32_t *raw_temperature
 
 	uint8_t buffer[3];
 
-	if (sensor->read_reg(sensor->i2c_address, 0xFA , buffer, 3) == 0){		//	SUM BITS UP FOR TEMPERATURE READ
+	if (bme280_i2c_read_shim(sensor, sensor->i2c_address, 0xFA , buffer, 3) == 0){		//	SUM BITS UP FOR TEMPERATURE READ
 		*raw_temperature = (int32_t)( (((uint32_t)buffer[0]) << 12) |
         (((uint32_t)buffer[1]) << 4)  |
         (((uint32_t)buffer[2]) >> 4) );
@@ -86,7 +83,7 @@ static float get_celsius(bme_handle_t *sensor, int32_t raw_temperature){
 
 	if (adc_T == 0x80000 || adc_T == -1) return 0.0f;
 
-	// Oficjalny algorytm Bosch'a (arytmetyka stałoprzecinkowa 32-bitowa)
+	// Official BOSH algorythm
 	var1 = ((((adc_T >> 3) - ((int32_t)sensor->config.dig_T1 << 1))) * ((int32_t)sensor->config.dig_T2)) >> 11;
 
 	var2 = (((((adc_T >> 4) - ((int32_t)sensor->config.dig_T1)) *
@@ -102,7 +99,7 @@ static float get_celsius(bme_handle_t *sensor, int32_t raw_temperature){
 
 static bme_status_t read_raw_hum(bme_handle_t *sensor, int32_t *raw_humidity){
 	uint8_t buffer[2];
-	if (sensor->read_reg(sensor->i2c_address, 0xFD , buffer, 2) == 0){
+	if (bme280_i2c_read_shim(sensor, sensor->i2c_address, 0xFD , buffer, 2) == 0){
 		*raw_humidity = (int32_t)(((uint32_t)buffer[0] << 8) | (uint32_t)buffer[1]);
 		return BME_OK;
 	}
@@ -135,16 +132,11 @@ static uint8_t get_humidity(bme_handle_t *sensor, int32_t adc_H){
 bme_status_t bme_Init(bme_handle_t *sensor){
 	bme_status_t status;
 
-//	IF 0x60(96) = original bme280
-//	uint8_t chip_id = 0;
-//	sensor->read_reg(sensor->i2c_address, 0xD0, &chip_id, 1);
-
 	uint8_t config_data;
 
-	// --- 1. SOFT RESET (Lekarstwo na zawieszony krzem) ---
-	config_data = 0xB6; // Magiczna komenda resetu Boscha
-	sensor->write_reg(sensor->i2c_address, 0xE0, &config_data, 1);
-	sensor->delay_ms(50); // Musimy poczekać 50ms aż czujnik wstanie!
+	config_data = 0xB6; 
+	bme280_i2c_write_shim(sensor, sensor->i2c_address, 0xE0, &config_data, 1);
+	bme280_delay_shim(sensor, 50);
 
 	status = read_cal_data(sensor);
 	if (status != BME_OK) return status;
@@ -177,38 +169,9 @@ bme_status_t bme_ReadHum(bme_handle_t *sensor){
 bme_status_t bme_ForceMeasurement(bme_handle_t *sensor){
 	uint8_t config_data = 0x21;
 
-	if (sensor->write_reg(sensor->i2c_address, 0xF4, &config_data, 1) != 0) {
+	if (bme280_i2c_write_shim(sensor, sensor->i2c_address, 0xF4, &config_data, 1) != 0) {
 		return BME_ERR_I2C;
 	}
 
 	return BME_OK;
 }
-
-/*
- * ==============================	INIT	==============================
- */
-
-bme_handle_t bme280 = {
-	.i2c_address = 0x76,
-
-	.read_reg = STM32_I2C_Read_Wrapper,
-	.write_reg = STM32_I2C_Write_Wrapper,
-	.delay_ms = STM32_Delay_Wrapper,
-
-	.config = {
-		.period = 10,
-	},
-
-	.tempCx100 = 0,
-	.air_hum = 0,
-
-	.is_initialized = 0
-};
-
-
-
-
-
-
-
-
