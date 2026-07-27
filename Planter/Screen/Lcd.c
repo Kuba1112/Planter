@@ -126,6 +126,33 @@ sh1106_status_t LCD_PrintDetailsScreen(sh1106_handle_t *lcd, uint8_t volts, uint
 	return SH1106_OK;
 }
 
+sh1106_status_t LCD_PrintDataScreen(sh1106_handle_t *lcd, float vpd, const char* status_msg){
+	char lcd_buffer[20];
+	
+	SH1106_SetCursor(lcd, 1, 2);
+	SH1106_PrintString(lcd, "--- AIR DATA ---");
+	
+	SH1106_SetCursor(lcd, 3, 2);
+	SH1106_PrintString(lcd, "VPD: ");
+	
+	// Convert float to string (e.g. 1.23 kPa)
+	int vpd_int = (int)vpd;
+	int vpd_frac = (int)((vpd - vpd_int) * 100);
+	if (vpd_frac < 0) vpd_frac = -vpd_frac;
+	snprintf(lcd_buffer, sizeof(lcd_buffer), "%d.%02d kPa", vpd_int, vpd_frac);
+	
+	SH1106_SetCursor(lcd, 4, 2);
+	SH1106_PrintString(lcd, lcd_buffer);
+	
+	SH1106_SetCursor(lcd, 6, 2);
+	SH1106_PrintString(lcd, "Status:");
+	
+	SH1106_SetCursor(lcd, 7, 2);
+	SH1106_PrintString(lcd, status_msg);
+
+	return SH1106_OK;
+}
+
 sh1106_handle_t lcd_screen = {
 	.i2c_address = 0x3C,
 	.is_initialized = 0

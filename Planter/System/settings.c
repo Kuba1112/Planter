@@ -122,11 +122,9 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 
 			char cursor_cal = ' ';
 			char cursor_point = ' ';
-			char cursor_time = ' ';
 
 			if(selected_setting == callibration) cursor_cal = edit_mode ? '*' : '>';
 			if(selected_setting == set_watering_point) cursor_point = edit_mode ? '*' : '>';	// if edit_mode = 1 -> cursor * (edit value), edit_mode = 0 -> cursor >(navigation)
-			if(selected_setting == set_watering_time) cursor_time = edit_mode ? '*' : '>';
 
 			//		Print callibration option
 			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Callibration: %d", cursor_cal, calib_mode);
@@ -138,11 +136,6 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 			SH1106_SetCursor(disp, 5, 2);
 			SH1106_PrintString(disp, lcd_buffer);
 
-			//		Print watering_time setting
-			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Watering time:%3ds", cursor_time, sensor->watering_time);
-			SH1106_SetCursor(disp, 7, 2);
-			SH1106_PrintString(disp, lcd_buffer);
-
 
 		}
 
@@ -151,7 +144,6 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 			if(edit_mode == 1){
 				if (selected_setting == callibration) calib_mode = !calib_mode;
 				if (selected_setting == set_watering_point && sensor->watering_point < 50) sensor->watering_point++;
-				if (selected_setting == set_watering_time && sensor->watering_time < 5) sensor->watering_time++;
 			} else{
 				if(selected_setting > 0) selected_setting--;
 			}
@@ -163,9 +155,8 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 			if(edit_mode == 1){
 				if (selected_setting == callibration) calib_mode = !calib_mode;
 				if (selected_setting == set_watering_point && sensor->watering_point > 0) sensor->watering_point--;
-				if (selected_setting == set_watering_time && sensor->watering_time > 0) sensor->watering_time--;
 			} else{
-				if(selected_setting < 2) selected_setting++;
+				if(selected_setting < 1) selected_setting++;
 			}
 			HAL_Delay(150);
 		}

@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include "watering.h"
 #include "AppLogic.h"
+#include "bme280.h"
 
 // ---------------------------------------------- defines -----------------------------------------
 //	FLASH variables addresses
@@ -49,5 +50,6 @@ void AppLogic_PerpiheralsPollingEnable(void);
 void AppLogic_PerpiheralsPollingDisable(void);
 
 void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd);
+void AppLogic_DataScreen(bme_handle_t *air, sh1106_handle_t *lcd);
 
 #endif /* INC_HELPERS_H_ */

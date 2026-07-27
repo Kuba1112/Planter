@@ -62,3 +62,6 @@ target_include_directories(${BUILD_UNIT_0_NAME} PRIVATE
   PlanterDrivers/SH1106
   PlanterDrivers/BME280
 )
+
+# Link math library
+target_link_libraries(${BUILD_UNIT_0_NAME} PRIVATE m)

@@ -1,5 +1,6 @@
 // --------------------------------------------------- includes ---------------------------------------------------
 #include "helpers.h"
+#include <math.h>
 
 // -------------------------------------------------------- variables ----------------------------------------------
 extern I2C_HandleTypeDef hi2c1;
@@ -252,10 +253,40 @@ void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd){
 	}
 }
 
+/*
+ * Data screen can be opened while in NORMAL_RUN, user needs to click BUTTON_A.
+ * BUTTON_A click closes data screen and device is back in NORMAL_RUN loop.
+ */
+void AppLogic_DataScreen(bme_handle_t *air, sh1106_handle_t *lcd){
 
+	float T = (float)air->tempCx100 / 100.0f;
+	float RH = (float)air->air_hum;
+	
+	// VPD Calculation
+	float svp = 0.61078f * exp((17.27f * T) / (T + 237.3f));
+	float avp = svp * (RH / 100.0f);
+	float vpd = svp - avp;
+	
+	const char* status_msg = "";
+	if(vpd < 0.5f){
+		status_msg = "Air too wet";
+	} else if(vpd > 1.5f){
+		status_msg = "Air too dry";
+	} else {
+		status_msg = "Air optimal";
+	}
 
+	SH1106_Clear(lcd);
+	LCD_PrintDataScreen(lcd, vpd, status_msg);
 
-
-
-
+	/* Wait for button press to quit */
+	while(1){
+		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin)){
+			SH1106_Clear(lcd);
+			LCD_LoadHomeScreen(&lcd_screen);
+			last_activity_time = HAL_GetTick();
+			break;
+		}
+	}
+}
 

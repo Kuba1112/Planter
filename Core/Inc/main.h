@@ -69,6 +69,7 @@ extern void SystemClock_Config(void);
 #define BUTTON_B_EXTI_IRQn EXTI9_5_IRQn
 #define BUTTON_A_Pin GPIO_PIN_1
 #define BUTTON_A_GPIO_Port GPIOB
+#define BUTTON_A_EXTI_IRQn EXTI1_IRQn
 #define BUTTON_C_Pin GPIO_PIN_11
 #define BUTTON_C_GPIO_Port GPIOB
 #define BUTTON_C_EXTI_IRQn EXTI15_10_IRQn

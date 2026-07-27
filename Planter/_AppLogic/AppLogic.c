@@ -22,6 +22,7 @@ volatile uint8_t adc_read_flag = 0;
 volatile uint8_t rtc_wakeup_flag = 0;
 volatile uint8_t user_settings_flag = 0;
 volatile uint8_t user_details_flag = 0;
+volatile uint8_t user_data_flag = 0;
 
 // -------------------------------------------------------- functions ----------------------------------------------
 
@@ -81,6 +82,12 @@ static void AppLogic_NormalRunHandler(void){
 	if(user_details_flag == 1){
 		AppLogic_DetailsScreen(&sensor, &lcd_screen);
 		user_details_flag = 0;
+	}
+
+	//	Check for data screen switch
+	if(user_data_flag == 1){
+		AppLogic_DataScreen(&bme280, &lcd_screen);
+		user_data_flag = 0;
 	}
 }
 

@@ -485,24 +485,18 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pins : PB0 PB2 PB10 PB12
                            PB13 PB14 PB3 PB4
-                           PB5 PB6 PB7 */
+                           PB5 PB8 PB9 */
   GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_2|GPIO_PIN_10|GPIO_PIN_12
                           |GPIO_PIN_13|GPIO_PIN_14|GPIO_PIN_3|GPIO_PIN_4
-                          |GPIO_PIN_5|GPIO_PIN_6|GPIO_PIN_7;
+                          |GPIO_PIN_5|GPIO_PIN_8|GPIO_PIN_9;
   GPIO_InitStruct.Mode = GPIO_MODE_ANALOG;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : BUTTON_A_Pin */
-  GPIO_InitStruct.Pin = BUTTON_A_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(BUTTON_A_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : BUTTON_C_Pin */
-  GPIO_InitStruct.Pin = BUTTON_C_Pin;
+  /*Configure GPIO pins : BUTTON_A_Pin BUTTON_C_Pin */
+  GPIO_InitStruct.Pin = BUTTON_A_Pin|BUTTON_C_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(BUTTON_C_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pin : SENSOR_POWER_Pin */
   GPIO_InitStruct.Pin = SENSOR_POWER_Pin;
@@ -512,6 +506,9 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(SENSOR_POWER_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI1_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI1_IRQn);
+
   HAL_NVIC_SetPriority(EXTI9_5_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
@@ -554,6 +551,13 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
 	if(GPIO_Pin == BUTTON_B_Pin){
 		if(CurrentState == STATE_NORMAL_RUN){
 			user_details_flag = 1;
+		}
+	}
+
+	//	BUTTON INT FOR OPENING DATA SCREEN IN NORMAL_RUN
+	if(GPIO_Pin == BUTTON_A_Pin){
+		if(CurrentState == STATE_NORMAL_RUN){
+			user_data_flag = 1;
 		}
 	}
 }

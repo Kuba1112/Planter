@@ -20,7 +20,6 @@
 enum settings{
 	callibration = 0,
 	set_watering_point = 1,
-	set_watering_time = 2,
 };
 
 // ---------------------------------------------- functions ---------------------------------------

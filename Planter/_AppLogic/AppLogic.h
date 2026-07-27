@@ -35,6 +35,7 @@ extern volatile uint8_t adc_read_flag;
 extern volatile uint8_t user_wakeup_flag;
 extern volatile uint8_t user_settings_flag;
 extern volatile uint8_t user_details_flag;
+extern volatile uint8_t user_data_flag;
 
 extern uint32_t last_activity_time;
 
