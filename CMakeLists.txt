@@ -44,8 +44,10 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   # User drivers
   PlanterDrivers/SH1106/sh1106.c
   PlanterDrivers/SH1106/sh1106_shim.c
-  PlanterDrivers/BME280/bme280.c
-  PlanterDrivers/BME280/bme280_shim.c
+  PlanterDrivers/SHT4x/sht4x.c
+  PlanterDrivers/SHT4x/sht4x_shim.c
+  PlanterDrivers/TSL25911/tsl25911.c
+  PlanterDrivers/TSL25911/tsl25911_shim.c
 )
 
 # Add include directories
@@ -60,7 +62,8 @@ target_include_directories(${BUILD_UNIT_0_NAME} PRIVATE
 
   # User drivers include directories
   PlanterDrivers/SH1106
-  PlanterDrivers/BME280
+  PlanterDrivers/SHT4x
+  PlanterDrivers/TSL25911
 )
 
 # Link math library

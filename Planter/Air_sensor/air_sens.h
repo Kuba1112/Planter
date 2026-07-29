@@ -1,9 +1,9 @@
 #ifndef AIR_SENS_H_
 #define AIR_SENS_H_
 
-#include "bme280.h"
+#include "sht4x.h"
 
-extern bme_handle_t bme280;
+extern sht_handle_t sht4x;
 
 void AirSens_Init(void);
 void AirSens_ReadValues(void);

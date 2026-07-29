@@ -30,7 +30,7 @@ typedef enum{
 extern volatile SystemState_t CurrentState;
 
 extern volatile uint8_t rtc_wakeup_flag;
-extern volatile uint8_t bme_read_flag;
+extern volatile uint8_t sht_read_flag;
 extern volatile uint8_t adc_read_flag;
 extern volatile uint8_t user_wakeup_flag;
 extern volatile uint8_t user_settings_flag;

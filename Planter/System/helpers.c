@@ -1,6 +1,10 @@
-// --------------------------------------------------- includes ---------------------------------------------------
 #include "helpers.h"
 #include <math.h>
+#include <stdio.h>
+#include "AppLogic.h"
+#include "sht4x.h"
+#include "light_sens.h"
+#include "tsl25911_shim.h"
 
 // -------------------------------------------------------- variables ----------------------------------------------
 extern I2C_HandleTypeDef hi2c1;
@@ -257,7 +261,7 @@ void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd){
  * Data screen can be opened while in NORMAL_RUN, user needs to click BUTTON_A.
  * BUTTON_A click closes data screen and device is back in NORMAL_RUN loop.
  */
-void AppLogic_DataScreen(bme_handle_t *air, sh1106_handle_t *lcd){
+void AppLogic_DataScreen(sht_handle_t *air, sh1106_handle_t *lcd){
 
 	float T = (float)air->tempCx100 / 100.0f;
 	float RH = (float)air->air_hum;
@@ -279,8 +283,21 @@ void AppLogic_DataScreen(bme_handle_t *air, sh1106_handle_t *lcd){
 	SH1106_Clear(lcd);
 	LCD_PrintDataScreen(lcd, vpd, status_msg);
 
+	uint32_t last_tsl_poll = HAL_GetTick() - 2000;
+
 	/* Wait for button press to quit */
 	while(1){
+		if (HAL_GetTick() - last_tsl_poll > 1000) {
+			last_tsl_poll = HAL_GetTick();
+			if (tsl_ReadData(&tsl25911) == TSL_OK) {
+				char tsl_buf[32];
+				
+				snprintf(tsl_buf, sizeof(tsl_buf), "%u lx", (uint16_t)tsl25911.lux);
+				SH1106_SetCursor(lcd, 1, 10);
+				SH1106_PrintString(lcd, tsl_buf);
+			}
+		}
+
 		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin)){
 			SH1106_Clear(lcd);
 			LCD_LoadHomeScreen(&lcd_screen);

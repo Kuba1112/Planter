@@ -130,7 +130,8 @@ sh1106_status_t LCD_PrintDataScreen(sh1106_handle_t *lcd, float vpd, const char*
 	char lcd_buffer[20];
 	
 	SH1106_SetCursor(lcd, 1, 2);
-	SH1106_PrintString(lcd, "--- AIR DATA ---");
+	SH1106_PrintString(lcd, "Light intensity: ");
+
 	
 	SH1106_SetCursor(lcd, 3, 2);
 	SH1106_PrintString(lcd, "VPD: ");

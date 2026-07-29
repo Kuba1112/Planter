@@ -70,8 +70,8 @@ void Watering_StartProcedure(sensor_handle_t *sens, sh1106_handle_t *lcd){
 		LCD_WateringScreen(lcd);
 		HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_4);
 
-		//	Soft start 500ms to avoid interferences
-		for(uint16_t power = 0; power <= 700; power += 10){
+		//	Soft start to avoid power drops (ramping up to 999 for 100% duty cycle)
+		for(uint16_t power = 0; power <= 999; power += 10){
 			__HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, power);
 			HAL_Delay(15);
 		}

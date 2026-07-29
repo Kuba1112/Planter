@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "helpers.h"
 #include "main.h"
+#include "light_sens.h"
 
 #include <stdio.h>
 
@@ -16,7 +17,7 @@ volatile SystemState_t CurrentState = STATE_NORMAL_RUN;
 uint32_t last_activity_time = 0;
 
 /* System flags */
-volatile uint8_t bme_read_flag = 0;
+volatile uint8_t sht_read_flag = 0;
 volatile uint8_t user_wakeup_flag = 0;
 volatile uint8_t adc_read_flag = 0;
 volatile uint8_t rtc_wakeup_flag = 0;
@@ -36,9 +37,9 @@ volatile uint8_t user_data_flag = 0;
  * 	LCD on, 2 seconds data refresh rate - BME/SENS INT mode
  */
 static void AppLogic_NormalRunHandler(void){
-	//	Timer interrupt for BME280 values read
-	if (bme_read_flag == 1) {
-		bme_read_flag = 0;
+	//	Timer interrupt for SHT4x values read
+	if (sht_read_flag == 1) {
+		sht_read_flag = 0;
 		AirSens_ReadValues();
 	}
 	//	Timer interrupt for moisture sensor value read
@@ -56,8 +57,8 @@ static void AppLogic_NormalRunHandler(void){
 	}
 
 	//	Home screen data refresh
-	LCD_PrintTemp(&lcd_screen, bme280.tempCx100, 2, 2);
-	LCD_PrintAirHum(&lcd_screen, bme280.air_hum, 3, 2);
+	LCD_PrintTemp(&lcd_screen, sht4x.tempCx100, 2, 2);
+	LCD_PrintAirHum(&lcd_screen, sht4x.air_hum, 3, 2);
 	LCD_PrintHum(&lcd_screen, sensor.hum_p, 6, 2);
 	HAL_Delay(50);
 
@@ -86,7 +87,7 @@ static void AppLogic_NormalRunHandler(void){
 
 	//	Check for data screen switch
 	if(user_data_flag == 1){
-		AppLogic_DataScreen(&bme280, &lcd_screen);
+		AppLogic_DataScreen(&sht4x, &lcd_screen);
 		user_data_flag = 0;
 	}
 }
@@ -174,7 +175,7 @@ static void AppLogic_SettingsMenuModeHandler(void){
 	LCD_LoadHomeScreen(&lcd_screen);
 	last_activity_time = HAL_GetTick();
 
-	bme_read_flag = 0;
+	sht_read_flag = 0;
 	adc_read_flag = 0;
 
 	AppLogic_PeripheralsINTEnable();
@@ -209,8 +210,11 @@ void AppLogic_Init(void) {
 	SH1106_Init(&lcd_screen);
 
 	LCD_LoadHomeScreen(&lcd_screen);
-	//	Set up BME280
+	//	Set up BME280 (SHT4x)
 	AirSens_Init();
+	
+	// Set up TSL25911
+	LightSens_Init();
 
     CurrentState = STATE_NORMAL_RUN;
     last_activity_time = HAL_GetTick();

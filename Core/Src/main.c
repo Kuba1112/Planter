@@ -529,10 +529,10 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc1){
 	adc_read_flag = 1;
 }
 
-//	TIMER CALLBACK FOR BME IN INT MODE
+//	TIMER CALLBACK FOR SHT IN INT MODE
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
     if (htim->Instance == TIM3) {
-        bme_read_flag = 1;
+        sht_read_flag = 1;
     }
 }
 
