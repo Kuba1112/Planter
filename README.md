@@ -33,13 +33,20 @@ controlled with buttons.
   </tr>
 </table>
 
+
+
 ### Planter v1.0 - PCB version
 Designed 4-layer PCB with new device features.
 - Switched to **SHT40** temperature & humidity sensor
 - Added **TSL 25911** light intensity sensor 
 - Possibility of **battery charging** through USB-C port 
 
-eee
+<table border="0">
+  <tr>
+    <td><img src="https://github.com/user-attachments/assets/2463f6fe-d5a0-47f0-a87f-885654845808" width="400" alt="Planter 1"></td>
+    <td><img src="https://github.com/user-attachments/assets/e1fa6546-c123-42e0-8a53-2252f291b174" width="400" alt="Planter 2"></td>
+  </tr>
+</table>
 
 
 
