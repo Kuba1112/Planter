@@ -25,7 +25,7 @@ controlled with buttons.
 3. Wait for first soil dry out, and when you decide it is appropriate moment for plant watering just go to  `Settings > Set Watering Point`. 
 4. Now device will always water your plant at chosen soil humidity percentage. All you need to do is make sure water is provided for water pump!
 
-### Planter v1.0 
+### First prototype 
 <table border="0">
   <tr>
     <td><img src="https://github.com/user-attachments/assets/2c7e1b37-ecd7-4d7e-af04-37477bce8162" width="400" alt="Planter 1"></td>
@@ -33,4 +33,17 @@ controlled with buttons.
   </tr>
 </table>
 
-PCB version with more features on the way...
+### Planter v1.0 - PCB version
+Designed 4-layer PCB with new device features.
+- Switched to **SHT40** temperature & humidity sensor
+- Added **TSL 25911** light intensity sensor 
+- Possibility of **battery charging** through USB-C port 
+
+eee
+
+
+
+
+
+
+
