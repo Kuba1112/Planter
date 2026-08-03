@@ -18,10 +18,12 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "cmsis_os.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "AppLogic.h"
+#include "Events.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -49,6 +51,34 @@ RTC_HandleTypeDef hrtc;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
 
+/* Definitions for InitTask */
+osThreadId_t InitTaskHandle;
+const osThreadAttr_t InitTask_attributes = {
+  .name = "InitTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
+};
+/* Definitions for SensorsTask */
+osThreadId_t SensorsTaskHandle;
+const osThreadAttr_t SensorsTask_attributes = {
+  .name = "SensorsTask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
+/* Definitions for WateringTask */
+osThreadId_t WateringTaskHandle;
+const osThreadAttr_t WateringTask_attributes = {
+  .name = "WateringTask",
+  .stack_size = 128 * 4,
+  .priority = (osPriority_t) osPriorityAboveNormal,
+};
+/* Definitions for GUITask */
+osThreadId_t GUITaskHandle;
+const osThreadAttr_t GUITask_attributes = {
+  .name = "GUITask",
+  .stack_size = 256 * 4,
+  .priority = (osPriority_t) osPriorityNormal,
+};
 /* USER CODE BEGIN PV */
 
 /* USER CODE END PV */
@@ -61,6 +91,11 @@ static void MX_ADC1_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_RTC_Init(void);
 static void MX_TIM2_Init(void);
+void StartInitTask(void *argument);
+extern void StartSensorsTask(void *argument);
+extern void StartWateringTask(void *argument);
+extern void StartGUITask(void *argument);
+
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -110,6 +145,51 @@ int main(void)
 
   /* USER CODE END 2 */
 
+  /* Init scheduler */
+  osKernelInitialize();
+
+  /* USER CODE BEGIN RTOS_MUTEX */
+  /* add mutexes, ... */
+  /* USER CODE END RTOS_MUTEX */
+
+  /* USER CODE BEGIN RTOS_SEMAPHORES */
+  /* add semaphores, ... */
+  /* USER CODE END RTOS_SEMAPHORES */
+
+  /* USER CODE BEGIN RTOS_TIMERS */
+  /* start timers, add new ones, ... */
+  /* USER CODE END RTOS_TIMERS */
+
+  /* USER CODE BEGIN RTOS_QUEUES */
+  /* add queues, ... */
+  /* USER CODE END RTOS_QUEUES */
+
+  /* Create the thread(s) */
+  /* creation of InitTask */
+  InitTaskHandle = osThreadNew(StartInitTask, NULL, &InitTask_attributes);
+
+  /* creation of SensorsTask */
+  SensorsTaskHandle = osThreadNew(StartSensorsTask, NULL, &SensorsTask_attributes);
+
+  /* creation of WateringTask */
+  WateringTaskHandle = osThreadNew(StartWateringTask, NULL, &WateringTask_attributes);
+
+  /* creation of GUITask */
+  GUITaskHandle = osThreadNew(StartGUITask, NULL, &GUITask_attributes);
+
+  /* USER CODE BEGIN RTOS_THREADS */
+  /* add threads, ... */
+  /* USER CODE END RTOS_THREADS */
+
+  /* USER CODE BEGIN RTOS_EVENTS */
+  /* add events, ... */
+  /* USER CODE END RTOS_EVENTS */
+
+  /* Start scheduler */
+  osKernelStart();
+
+  /* We should never get here as control is now taken by the scheduler */
+
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
@@ -117,7 +197,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	  AppLogic_RunStateMachine();
+	  osDelay(100);
   }
   /* USER CODE END 3 */
 }
@@ -193,7 +273,7 @@ static void MX_ADC1_Init(void)
   hadc1.Init.ScanConvMode = ADC_SCAN_DISABLE;
   hadc1.Init.ContinuousConvMode = DISABLE;
   hadc1.Init.DiscontinuousConvMode = DISABLE;
-  hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIGCONV_T3_TRGO;
+  hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
   hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
   hadc1.Init.NbrOfConversion = 1;
   if (HAL_ADC_Init(&hadc1) != HAL_OK)
@@ -506,13 +586,13 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_Init(SENSOR_POWER_GPIO_Port, &GPIO_InitStruct);
 
   /* EXTI interrupt init*/
-  HAL_NVIC_SetPriority(EXTI1_IRQn, 0, 0);
+  HAL_NVIC_SetPriority(EXTI1_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(EXTI1_IRQn);
 
-  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 0, 0);
+  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
-  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
@@ -524,56 +604,69 @@ static void MX_GPIO_Init(void)
 
 // -------------------------------------------------------- callbacks ----------------------------------------------
 
-//	TIMER CALLBACK FOR SENSOR IN INT MODE
-void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef* hadc1){
-	adc_read_flag = 1;
-}
-
-//	TIMER CALLBACK FOR SHT IN INT MODE
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
-    if (htim->Instance == TIM3) {
-        sht_read_flag = 1;
+//	BUTTON WAKEUP FROM SLEEP MODE / BUTTON INT TO OPEN MENU
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
+    if (!device_is_awake) {
+        osThreadFlagsSet(GUITaskHandle, FLAG_BTN_WAKEUP);
+    } else {
+        if (GPIO_Pin == BUTTON_C_Pin) {
+            osThreadFlagsSet(GUITaskHandle, FLAG_BTN_SETTINGS);
+        }
+        else if(GPIO_Pin == BUTTON_B_Pin){
+            osThreadFlagsSet(GUITaskHandle, FLAG_BTN_DETAILS);
+        }
+        else if(GPIO_Pin == BUTTON_A_Pin){
+            osThreadFlagsSet(GUITaskHandle, FLAG_BTN_DATA);
+        }
     }
 }
 
-//	BUTTON WAKEUP FROM SLEEP MODE / BUTTON INT TO OPEN MENU
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
-	if (GPIO_Pin == BUTTON_C_Pin) {
-		if(CurrentState == STATE_SLEEP){
-			user_wakeup_flag = 1;
-		}
-		else if(CurrentState == STATE_NORMAL_RUN){
-			user_settings_flag = 1;
-		}
-	}
-
-	//	BUTTON INT FOR OPENING DETAILS SCREEN IN NORMAL_RUN
-	if(GPIO_Pin == BUTTON_B_Pin){
-		if(CurrentState == STATE_NORMAL_RUN){
-			user_details_flag = 1;
-		}
-	}
-
-	//	BUTTON INT FOR OPENING DATA SCREEN IN NORMAL_RUN
-	if(GPIO_Pin == BUTTON_A_Pin){
-		if(CurrentState == STATE_NORMAL_RUN){
-			user_data_flag = 1;
-		}
-	}
-}
-
-//	CALLBACK FOR ADC WATERING LEVEL DETECTION IN INT MODE
+//	CALLBACK FOR ADC WATERING LEVEL DETECTION 
 void HAL_ADC_LevelOutOfWindowCallback(ADC_HandleTypeDef* hadc1){
-	CurrentState = STATE_WATERING;
+	osThreadFlagsSet(WateringTaskHandle, FLAG_WATERING);
 }
-
-//	CALLBACK FOR RTC WAKEUP TRIGGER IN SLEEP MODE
-void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *hrtc) {
-    rtc_wakeup_flag = 1;
-}
-
 
 /* USER CODE END 4 */
+
+/* USER CODE BEGIN Header_StartInitTask */
+/**
+  * @brief  Function implementing the InitTask thread.
+  * @param  argument: Not used
+  * @retval None
+  */
+/* USER CODE END Header_StartInitTask */
+__weak void StartInitTask(void *argument)
+{
+  /* USER CODE BEGIN 5 */
+  /* Infinite loop */
+  for(;;)
+  {
+    osDelay(1);
+  }
+  /* USER CODE END 5 */
+}
+
+/**
+  * @brief  Period elapsed callback in non blocking mode
+  * @note   This function is called  when TIM4 interrupt took place, inside
+  * HAL_TIM_IRQHandler(). It makes a direct call to HAL_IncTick() to increment
+  * a global variable "uwTick" used as application time base.
+  * @param  htim : TIM handle
+  * @retval None
+  */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  /* USER CODE BEGIN Callback 0 */
+
+  /* USER CODE END Callback 0 */
+  if (htim->Instance == TIM4)
+  {
+    HAL_IncTick();
+  }
+  /* USER CODE BEGIN Callback 1 */
+
+  /* USER CODE END Callback 1 */
+}
 
 /**
   * @brief  This function is executed in case of error occurrence.

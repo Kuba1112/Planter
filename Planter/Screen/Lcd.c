@@ -70,6 +70,7 @@ sh1106_status_t LCD_PrintAirHum(sh1106_handle_t *disp, uint8_t air_hum, uint8_t 
 }
 
 sh1106_status_t LCD_WateringScreen(sh1106_handle_t *disp){
+	SH1106_Clear(disp);
 	uint16_t data_index = 0;
 	for (uint8_t page = 0; page < 8; page++) {
 		SH1106_SetCursor(disp, page, 64);
@@ -126,7 +127,7 @@ sh1106_status_t LCD_PrintDetailsScreen(sh1106_handle_t *lcd, uint8_t volts, uint
 	return SH1106_OK;
 }
 
-sh1106_status_t LCD_PrintDataScreen(sh1106_handle_t *lcd, float vpd, const char* status_msg){
+sh1106_status_t LCD_PrintDataScreen(sh1106_handle_t *lcd, uint32_t vpd_pa, const char* status_msg){
 	char lcd_buffer[20];
 	
 	SH1106_SetCursor(lcd, 1, 2);
@@ -136,11 +137,10 @@ sh1106_status_t LCD_PrintDataScreen(sh1106_handle_t *lcd, float vpd, const char*
 	SH1106_SetCursor(lcd, 3, 2);
 	SH1106_PrintString(lcd, "VPD: ");
 	
-	// Convert float to string (e.g. 1.23 kPa)
-	int vpd_int = (int)vpd;
-	int vpd_frac = (int)((vpd - vpd_int) * 100);
-	if (vpd_frac < 0) vpd_frac = -vpd_frac;
-	snprintf(lcd_buffer, sizeof(lcd_buffer), "%d.%02d kPa", vpd_int, vpd_frac);
+	// Convert Pa to string (e.g. 1234 Pa -> 1.23 kPa)
+	uint32_t vpd_int = vpd_pa / 1000;
+	uint32_t vpd_frac = (vpd_pa % 1000) / 10;
+	snprintf(lcd_buffer, sizeof(lcd_buffer), "%lu.%02lu kPa", vpd_int, vpd_frac);
 	
 	SH1106_SetCursor(lcd, 4, 2);
 	SH1106_PrintString(lcd, lcd_buffer);

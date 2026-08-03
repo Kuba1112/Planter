@@ -10,6 +10,7 @@ typedef struct{
 	uint16_t calib_max;			//	max raw ADC sensor value - dry soil
 	uint8_t watering_point;		//	sensor value that triggers watering PERCENT
 	uint8_t watering_time;		//	length of pump trigger [s]
+	uint8_t plant_index;		//	selected plant profile index
 	uint32_t last_watering;		//	timestamp from last watering event
 } sensor_handle_t;
 

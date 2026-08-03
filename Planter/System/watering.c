@@ -8,9 +8,9 @@
 // -------------------------------------------------------- functions ----------------------------------------------
 
 /* ---------------------------------------------------
+// ---------------------------------------------------
  * ---------------STATIC FUNCTIONS -------------------
  * --------------------------------------------------- */
-extern volatile uint8_t adc_read_flag;
 extern ADC_HandleTypeDef hadc1;
 extern TIM_HandleTypeDef htim2;
 
@@ -22,15 +22,27 @@ static void Watering_SoakingDelay(sensor_handle_t *sens, sh1106_handle_t *lcd){
 	uint32_t stabilization_ms = STABILIZATION_TIME*1000;
 
 	while((HAL_GetTick() - start_time) <= stabilization_ms){
+		Sensors_PowerUp();
 
-		if(adc_read_flag == 1){
-			adc_read_flag = 0;
-			uint32_t adc_raw_value = HAL_ADC_GetValue(&hadc1);
+		uint32_t sum = 0;
+		uint8_t valid_reads = 0;
+		for(int i = 0; i < 16; i++) {
+			HAL_ADC_Start(&hadc1);
+			if (HAL_ADC_PollForConversion(&hadc1, 10) == HAL_OK) {
+				sum += HAL_ADC_GetValue(&hadc1);
+				valid_reads++;
+			}
+		}
+
+		if (valid_reads > 0) {
+			uint32_t adc_raw_value = sum / valid_reads;
 			hum_get_p(sens, adc_raw_value);
 		}
 
+		Sensors_PowerDown();
+
 		LCD_PrintHum(lcd, sens->hum_p, 5, 2);
-		HAL_Delay(100);
+		osDelay(800);
 	}
 
 	SH1106_Clear(lcd);
@@ -47,7 +59,7 @@ __attribute__((unused)) static void Watering_PumpOnDelay(sensor_handle_t *sens, 
 	    SH1106_SetCursor(lcd, 4, 2);
 	    SH1106_PrintString(lcd, lcd_buffer);
 
-	    HAL_Delay(1000);
+	    osDelay(1000);
 	}
 	SH1106_Clear(lcd);
 
@@ -73,12 +85,12 @@ void Watering_StartProcedure(sensor_handle_t *sens, sh1106_handle_t *lcd){
 		//	Soft start to avoid power drops (ramping up to 999 for 100% duty cycle)
 		for(uint16_t power = 0; power <= 999; power += 10){
 			__HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, power);
-			HAL_Delay(15);
+			osDelay(15);
 		}
 
 		//	Watering delay
 //		Watering_PumpOnDelay(sens, lcd);
-		HAL_Delay(sens->watering_time*1000);
+		osDelay(sens->watering_time*1000);
 
 		//	Water pump OFF
 		__HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, 0);

@@ -1,5 +1,5 @@
 #include "helpers.h"
-#include <math.h>
+#include "plants.h"
 #include <stdio.h>
 #include "AppLogic.h"
 #include "sht4x.h"
@@ -79,6 +79,7 @@ void Save_To_Flash(sensor_handle_t *sensor){
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_CALIB_MAX, sensor->calib_max);
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_WTR_PT, (uint16_t)sensor->watering_point);
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_WTR_T, (uint16_t)sensor->watering_time);
+	HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, FLASH_ADDR_PLANT_IDX, (uint16_t)sensor->plant_index);
 
 	//	Save 32-bit values
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, FLASH_ADDR_LAST_WTR, sensor->last_watering);
@@ -93,6 +94,10 @@ void Load_From_Flash(sensor_handle_t *sensor) {
     uint16_t saved_calib_max = *(__IO uint16_t*)FLASH_ADDR_CALIB_MAX;
     uint8_t saved_wtr_pt = (uint8_t)(*(__IO uint16_t*)FLASH_ADDR_WTR_PT);
     uint8_t saved_wtr_t = (uint8_t)(*(__IO uint16_t*)FLASH_ADDR_WTR_T);
+    uint8_t saved_plant_idx = (uint8_t)(*(__IO uint16_t*)FLASH_ADDR_PLANT_IDX);
+    if (saved_plant_idx >= NUM_PLANT_PROFILES) {
+        saved_plant_idx = 0;
+    }
     uint32_t saved_last_wtr = *(__IO uint32_t*)FLASH_ADDR_LAST_WTR;
 
     // SANITY CHECK - Check if memory is cleared (0xFFFF)
@@ -103,6 +108,7 @@ void Load_From_Flash(sensor_handle_t *sensor) {
         sensor->calib_max = 4065;
         sensor->watering_point = 30;
         sensor->watering_time = 3;
+        sensor->plant_index = 0;
         sensor->last_watering = (hrtc.Instance->CNTH << 16) | hrtc.Instance->CNTL;
 
     } else {
@@ -111,6 +117,7 @@ void Load_From_Flash(sensor_handle_t *sensor) {
         sensor->calib_max = saved_calib_max;
         sensor->watering_point = saved_wtr_pt;
         sensor->watering_time = saved_wtr_t;
+        sensor->plant_index = saved_plant_idx;
         if (saved_last_wtr == 0xFFFFFFFF || saved_last_wtr == 0) {
             sensor->last_watering = (hrtc.Instance->CNTH << 16) | hrtc.Instance->CNTL;
         } else {
@@ -141,6 +148,10 @@ void Set_RTC_Alarm_Seconds(uint32_t seconds_to_sleep) {
     __HAL_RTC_ALARM_EXTI_ENABLE_RISING_EDGE();
 
     __HAL_RTC_ALARM_ENABLE_IT(&hrtc, RTC_IT_ALRA);									//	Enable interrupt - ready for STOP mode
+}
+
+uint32_t Get_RTC_Counter(void) {
+    return (hrtc.Instance->CNTH << 16) | hrtc.Instance->CNTL;
 }
 
 /* Saves current RTC timestamp to sensor struct */
@@ -184,44 +195,17 @@ uint16_t Get_BatteryLevel(void){
 	return v_bat;
 }
 
-//	Enables ADC/Timer interrupt mode for NORMAL_RUN entry
-void AppLogic_PeripheralsINTEnable(void){
+//	Powers on sensors and calibrates ADC
+void Sensors_PowerUp(void) {
 	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_SET);
-	HAL_Delay(100);
+	osDelay(100); // Give time for sensors to stabilize
 
 	HAL_ADCEx_Calibration_Start(&hadc1);
 	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_ADC_Start_IT(&hadc1);
-
-	__HAL_TIM_SET_COUNTER(&htim3, 0);
-	__HAL_TIM_CLEAR_IT(&htim3, TIM_IT_UPDATE);
-	HAL_TIM_Base_Start_IT(&htim3);
 }
 
-//	Disables ADC/Timer interrupt mode for SLEEP/MENU/WATERING entry
-void AppLogic_PeripheralsINTDisable(void){
-	HAL_TIM_Base_Stop_IT(&htim3);
-	HAL_ADC_Stop_IT(&hadc1);
-	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_RESET);
-}
-
-//	Enables ADC/Timer polling mode for RTC wakeup
-void AppLogic_PerpiheralsPollingEnable(void) {
-	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_SET);
-	HAL_Delay(100);
-
-	HAL_ADCEx_Calibration_Start(&hadc1);
-	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
-	HAL_ADC_Start(&hadc1);
-
-	__HAL_TIM_SET_COUNTER(&htim3, 450);
-	HAL_TIM_Base_Start(&htim3);
-}
-
-//	Disables ADC/Timer polling mode for deep sleep
-void AppLogic_PerpiheralsPollingDisable(void) {
-	HAL_TIM_Base_Stop(&htim3);
+//	Powers off sensors
+void Sensors_PowerDown(void) {
 	HAL_ADC_Stop(&hadc1);
 	__HAL_ADC_CLEAR_FLAG(&hadc1, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
 	HAL_GPIO_WritePin(SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin, GPIO_PIN_RESET);
@@ -233,27 +217,53 @@ void AppLogic_PerpiheralsPollingDisable(void) {
  *
  */
 void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd){
-
 	/* Trigger ADC read for battery voltage and calculate battery percentage */
 	uint16_t batt = Get_BatteryLevel();		// Returns 3 digits
 	uint8_t volts = batt / 100;
 	uint8_t cents = batt % 100;
 
 	/* Get last saved RTC value while device was watering, calculate passed time */
-	uint32_t time = (int16_t)Get_Last_Watering(sens);
+	int16_t time_h = (int16_t)Get_Last_Watering(sens);
 
-	/* Print screen background, batt&time */
 	SH1106_Clear(lcd);
-	LCD_PrintDetailsScreen(lcd, volts, cents, time);
+	LCD_PrintDetailsScreen(lcd, volts, cents, time_h);
 
-	/* Wait for button press to quit */
 	while(1){
-		if(is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin)){
+		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin) ||
+		   is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin) ||
+		   is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)){
 			SH1106_Clear(lcd);
-			LCD_LoadHomeScreen(&lcd_screen);
-			last_activity_time = HAL_GetTick();
 			break;
 		}
+		osDelay(50);
+	}
+}
+
+void AppLogic_LightLuxScreen(sh1106_handle_t *lcd){
+	SH1106_Clear(lcd);
+	SH1106_SetCursor(lcd, 1, 10);
+	SH1106_PrintString(lcd, "Light Sensor");
+	SH1106_SetCursor(lcd, 3, 20);
+	SH1106_PrintString(lcd, "Intensity:");
+
+	uint32_t last_print = 0;
+
+	while(1){
+		if (HAL_GetTick() - last_print > 500) {
+			char buf[32];
+			snprintf(buf, sizeof(buf), "  %lu lx  ", tsl25911.lux);
+			SH1106_SetCursor(lcd, 5, 20);
+			SH1106_PrintString(lcd, buf);
+			last_print = HAL_GetTick();
+		}
+
+		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin) ||
+		   is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin) ||
+		   is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)){
+			SH1106_Clear(lcd);
+			break;
+		}
+		osDelay(50);
 	}
 }
 
@@ -261,49 +271,52 @@ void AppLogic_DetailsScreen(sensor_handle_t *sens, sh1106_handle_t *lcd){
  * Data screen can be opened while in NORMAL_RUN, user needs to click BUTTON_A.
  * BUTTON_A click closes data screen and device is back in NORMAL_RUN loop.
  */
-void AppLogic_DataScreen(sht_handle_t *air, sh1106_handle_t *lcd){
-
-	float T = (float)air->tempCx100 / 100.0f;
-	float RH = (float)air->air_hum;
-	
-	// VPD Calculation
-	float svp = 0.61078f * exp((17.27f * T) / (T + 237.3f));
-	float avp = svp * (RH / 100.0f);
-	float vpd = svp - avp;
-	
-	const char* status_msg = "";
-	if(vpd < 0.5f){
-		status_msg = "Air too wet";
-	} else if(vpd > 1.5f){
-		status_msg = "Air too dry";
-	} else {
-		status_msg = "Air optimal";
-	}
+void AppLogic_DataScreen(sensor_handle_t *sens, sht_handle_t *air, sh1106_handle_t *lcd){
 
 	SH1106_Clear(lcd);
-	LCD_PrintDataScreen(lcd, vpd, status_msg);
+	SH1106_SetCursor(lcd, 1, 10);
+	SH1106_PrintString(lcd, "24H Analysis");
 
-	uint32_t last_tsl_poll = HAL_GetTick() - 2000;
+	if (!analysis_ready) {
+		SH1106_SetCursor(lcd, 3, 2);
+		SH1106_PrintString(lcd, "Wait for first");
+		SH1106_SetCursor(lcd, 4, 2);
+		SH1106_PrintString(lcd, "24h cycle to");
+		SH1106_SetCursor(lcd, 5, 2);
+		SH1106_PrintString(lcd, "see analysis.");
+	} else {
+		char light_res[16], temp_res[16], hum_res[16];
+		Plants_Evaluate(sens->plant_index, light_res, temp_res, hum_res);
+
+		char buf[32];
+		snprintf(buf, sizeof(buf), "Light:%s", light_res);
+		SH1106_SetCursor(lcd, 3, 0);
+		SH1106_PrintString(lcd, buf);
+
+		snprintf(buf, sizeof(buf), "Temp: %s", temp_res);
+		SH1106_SetCursor(lcd, 5, 0);
+		SH1106_PrintString(lcd, buf);
+
+		snprintf(buf, sizeof(buf), "Hum: %s", hum_res);
+		SH1106_SetCursor(lcd, 7, 0);
+		SH1106_PrintString(lcd, buf);
+	}
 
 	/* Wait for button press to quit */
 	while(1){
-		if (HAL_GetTick() - last_tsl_poll > 1000) {
-			last_tsl_poll = HAL_GetTick();
-			if (tsl_ReadData(&tsl25911) == TSL_OK) {
-				char tsl_buf[32];
-				
-				snprintf(tsl_buf, sizeof(tsl_buf), "%u lx", (uint16_t)tsl25911.lux);
-				SH1106_SetCursor(lcd, 1, 10);
-				SH1106_PrintString(lcd, tsl_buf);
-			}
-		}
-
-		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin)){
+		if(is_button_clicked(BUTTON_A_GPIO_Port, BUTTON_A_Pin) ||
+		   is_button_clicked(BUTTON_B_GPIO_Port, BUTTON_B_Pin)){
 			SH1106_Clear(lcd);
-			LCD_LoadHomeScreen(&lcd_screen);
-			last_activity_time = HAL_GetTick();
 			break;
 		}
+		if (is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)) {
+			AppLogic_LightLuxScreen(lcd);
+			break;
+		}
+		osDelay(50);
 	}
 }
+
+
+
 

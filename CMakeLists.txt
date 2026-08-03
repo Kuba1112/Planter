@@ -31,7 +31,22 @@ target_link_options(${BUILD_UNIT_0_NAME} PRIVATE
 # Add sources to executable/library
 target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   # User defined sources
+  Core/Src/stm32f1xx_hal_timebase_tim.c
+  Core/Src/freertos.c
+  Middlewares/Third_Party/FreeRTOS/Source/croutine.c
+  Middlewares/Third_Party/FreeRTOS/Source/event_groups.c
+  Middlewares/Third_Party/FreeRTOS/Source/list.c
+  Middlewares/Third_Party/FreeRTOS/Source/queue.c
+  Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c
+  Middlewares/Third_Party/FreeRTOS/Source/tasks.c
+  Middlewares/Third_Party/FreeRTOS/Source/timers.c
+  Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c
+  Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c
+  Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
   Planter/_AppLogic/AppLogic.c
+  Planter/_AppLogic/Task_gui.c
+  Planter/_AppLogic/Task_sensors.c
+  Planter/_AppLogic/Task_watering.c
   Planter/Screen/Lcd.c
   Planter/Screen/Lcd_graphics.c
   Planter/Air_Sensor/air_sens.c
@@ -40,6 +55,7 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Planter/System/helpers.c
   Planter/System/watering.c
   Planter/System/settings.c
+  Planter/System/plants.c
 
   # User drivers
   PlanterDrivers/SH1106/sh1106.c
@@ -53,6 +69,9 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
 # Add include directories
 target_include_directories(${BUILD_UNIT_0_NAME} PRIVATE
   # User defined include directories
+  Middlewares/Third_Party/FreeRTOS/Source/include
+  Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2
+  Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3
   Planter/_AppLogic
   Planter/Screen
   Planter/Air_Sensor

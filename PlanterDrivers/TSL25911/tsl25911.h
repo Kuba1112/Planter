@@ -30,7 +30,7 @@ typedef struct {
     uint8_t is_initialized;
     uint16_t ch0;
     uint16_t ch1;
-    float lux;
+    uint32_t lux;
 } tsl_handle_t;
 
 typedef enum {
@@ -41,6 +41,8 @@ typedef enum {
 } tsl_status_t;
 
 tsl_status_t tsl_Init(tsl_handle_t *sensor);
+tsl_status_t tsl_PowerUp(tsl_handle_t *sensor);
+tsl_status_t tsl_PowerDown(tsl_handle_t *sensor);
 tsl_status_t tsl_ReadData(tsl_handle_t *sensor);
 
 #endif /* TSL25911_H_ */

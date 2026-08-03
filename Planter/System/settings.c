@@ -4,10 +4,12 @@
 #include <stdio.h>
 #include "main.h"
 #include "helpers.h"
+#include "plants.h"
+#include <string.h>
 
 // -------------------------------------------------------- variables ----------------------------------------------
 extern ADC_HandleTypeDef hadc1;
-extern volatile uint8_t adc_read_flag;
+#include "cmsis_os.h"
 
 // -------------------------------------------------------- functions ----------------------------------------------
 
@@ -16,6 +18,10 @@ extern volatile uint8_t adc_read_flag;
  * --------------------------------------------------- */
 
 static void handle_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
+
+	// Temporarily disable Analog Watchdog to prevent watering during calibration
+	uint32_t old_htr = hadc1.Instance->HTR;
+	hadc1.Instance->HTR = 4095;
 
 	//		GET MAX SENSOR READ
 	SH1106_Clear(disp);
@@ -27,10 +33,14 @@ static void handle_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
 	SH1106_PrintString(disp, "Continue->O button");
 
 	while(1){
-		if(adc_read_flag == 1){
-			adc_read_flag = 0;
+		Sensors_PowerUp();
+		HAL_ADC_Start(&hadc1);
+		if (HAL_ADC_PollForConversion(&hadc1, 10) == HAL_OK) {
 			sensor->hum_raw = HAL_ADC_GetValue(&hadc1);
 		}
+		Sensors_PowerDown();
+
+		osDelay(50);
 
 		if(is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)){
 			sensor->calib_max = sensor->hum_raw;
@@ -50,10 +60,14 @@ static void handle_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
 	SH1106_PrintString(disp, "Continue->O button");
 
 	while(1){
-		if(adc_read_flag == 1){
-			adc_read_flag = 0;
+		Sensors_PowerUp();
+		HAL_ADC_Start(&hadc1);
+		if (HAL_ADC_PollForConversion(&hadc1, 10) == HAL_OK) {
 			sensor->hum_raw = HAL_ADC_GetValue(&hadc1);
 		}
+		Sensors_PowerDown();
+
+		osDelay(50);
 
 		if(is_button_clicked(BUTTON_C_GPIO_Port, BUTTON_C_Pin)){
 			sensor->calib_min = sensor->hum_raw;
@@ -61,7 +75,7 @@ static void handle_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
 		}
 	}
 
-	HAL_Delay(150);
+	osDelay(150);
 
 	//		CALLIBRATION FINISHED
 	SH1106_Clear(disp);
@@ -69,7 +83,10 @@ static void handle_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
 	SH1106_PrintString(disp, "Callibration");
 	SH1106_SetCursor(disp,5,40);
 	SH1106_PrintString(disp, "complete!");
-	HAL_Delay(2000);
+	osDelay(2000);
+
+	// Restore Analog Watchdog
+	hadc1.Instance->HTR = old_htr;
 }
 
 static void ask_callibration(sensor_handle_t *sensor, sh1106_handle_t *disp){
@@ -105,7 +122,7 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 
 	uint8_t in_menu = 1;
 	uint8_t edit_mode = 0;			// 0 = navigation, 1 = edit value
-	uint8_t selected_setting = 0;
+	uint8_t selected_setting = 0;	// 0=callib, 1=wtr_point, 2=plant
 	uint8_t calib_mode = 0;
 
 
@@ -122,9 +139,11 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 
 			char cursor_cal = ' ';
 			char cursor_point = ' ';
+			char cursor_plant = ' ';
 
-			if(selected_setting == callibration) cursor_cal = edit_mode ? '*' : '>';
-			if(selected_setting == set_watering_point) cursor_point = edit_mode ? '*' : '>';	// if edit_mode = 1 -> cursor * (edit value), edit_mode = 0 -> cursor >(navigation)
+			if(selected_setting == 0) cursor_cal = edit_mode ? '*' : '>';
+			if(selected_setting == 1) cursor_point = edit_mode ? '*' : '>';
+			if(selected_setting == 2) cursor_plant = edit_mode ? '*' : '>';
 
 			//		Print callibration option
 			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Callibration: %d", cursor_cal, calib_mode);
@@ -136,29 +155,38 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 			SH1106_SetCursor(disp, 5, 2);
 			SH1106_PrintString(disp, lcd_buffer);
 
+			//		Print plant setting
+			snprintf(lcd_buffer, sizeof(lcd_buffer), "%c Plant:%s", cursor_plant, plant_profiles[sensor->plant_index].name);
+			// Pad with spaces to clear old text if name is shorter
+			for(int i=strlen(lcd_buffer); i<21; i++) lcd_buffer[i] = ' ';
+			lcd_buffer[21] = '\0';
+			SH1106_SetCursor(disp, 7, 2);
+			SH1106_PrintString(disp, lcd_buffer);
 
 		}
 
 		//		BUTTON_A Click
 		if(HAL_GPIO_ReadPin(BUTTON_A_GPIO_Port, BUTTON_A_Pin) == GPIO_PIN_RESET){
 			if(edit_mode == 1){
-				if (selected_setting == callibration) calib_mode = !calib_mode;
-				if (selected_setting == set_watering_point && sensor->watering_point < 50) sensor->watering_point++;
+				if (selected_setting == 0) calib_mode = !calib_mode;
+				if (selected_setting == 1 && sensor->watering_point < 50) sensor->watering_point++;
+				if (selected_setting == 2 && sensor->plant_index < NUM_PLANT_PROFILES-1) sensor->plant_index++;
 			} else{
 				if(selected_setting > 0) selected_setting--;
 			}
-			HAL_Delay(150);
+			osDelay(150);
 		}
 
 		//		BUTTON_B Click
 		if(HAL_GPIO_ReadPin(BUTTON_B_GPIO_Port, BUTTON_B_Pin) == GPIO_PIN_RESET){
 			if(edit_mode == 1){
-				if (selected_setting == callibration) calib_mode = !calib_mode;
-				if (selected_setting == set_watering_point && sensor->watering_point > 0) sensor->watering_point--;
+				if (selected_setting == 0) calib_mode = !calib_mode;
+				if (selected_setting == 1 && sensor->watering_point > 0) sensor->watering_point--;
+				if (selected_setting == 2 && sensor->plant_index > 0) sensor->plant_index--;
 			} else{
-				if(selected_setting < 1) selected_setting++;
+				if(selected_setting < 2) selected_setting++;
 			}
-			HAL_Delay(150);
+			osDelay(150);
 		}
 
 		//		BUTTON_C Click/Press
@@ -186,11 +214,11 @@ void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp){
 
 				//	Wait for button release
 				while(HAL_GPIO_ReadPin(BUTTON_C_GPIO_Port, BUTTON_C_Pin) == GPIO_PIN_RESET);
-				HAL_Delay(50);
+				osDelay(50);
 
 			} else if (press_duration > 30){	//	BUTTON CLICK = EDIT MODE ON/OFF
 				edit_mode = !edit_mode;
-				HAL_Delay(150);
+				osDelay(150);
 			}
 
 		}
