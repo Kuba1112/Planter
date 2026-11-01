@@ -1,3 +1,6 @@
 build/
 .clangd
 stm32cubeide-export.json
+.env
+.log
+.txt

@@ -18,5 +18,7 @@ extern sensor_handle_t sensor;
 
 void hum_get_p(sensor_handle_t *sensor, uint16_t raw_val);
 uint16_t watering_point_get_raw(sensor_handle_t *sensor);
+uint16_t SoilSens_ReadRawFiltered(void);
+void SoilSens_Update(sensor_handle_t *sensor);
 
 #endif /* SOIL_SENS_H_ */

@@ -104,7 +104,7 @@ sh1106_status_t LCD_SoakingScreen(sh1106_handle_t *disp){
 	return SH1106_OK;
 }
 
-sh1106_status_t LCD_PrintDetailsScreen(sh1106_handle_t *lcd, uint8_t volts, uint8_t cents, int16_t time){
+sh1106_status_t LCD_PrintDetailsScreen(sh1106_handle_t *lcd, uint8_t volts, uint8_t cents, uint8_t batt_p, int16_t time){
 	uint16_t data_index = 0;
 	for (uint8_t page = 0; page < 8; page++) {
 		SH1106_SetCursor(lcd, page, 64);
@@ -121,7 +121,7 @@ sh1106_status_t LCD_PrintDetailsScreen(sh1106_handle_t *lcd, uint8_t volts, uint
 	snprintf(lcd_buffer, sizeof(lcd_buffer), "%dh ago", time);
 	SH1106_SetCursor(lcd, 3, 2);
 	SH1106_PrintString(lcd, lcd_buffer);
-	snprintf(lcd_buffer, sizeof(lcd_buffer), "Battery:%u.%02uV ", volts, cents);
+	snprintf(lcd_buffer, sizeof(lcd_buffer), "Bat:%u.%02uV %u%%", volts, cents, batt_p);
 	SH1106_SetCursor(lcd, 5, 2);
 	SH1106_PrintString(lcd, lcd_buffer);
 	return SH1106_OK;

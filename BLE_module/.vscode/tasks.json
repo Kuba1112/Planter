@@ -1,0 +1,46 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Flash BLE module (pyOCD)",
+            "type": "shell",
+            "command": "pyocd",
+            "args": [
+                "flash",
+                "-t",
+                "nrf52805_xxaa",
+                "${workspaceFolder}/build/BLE_module/zephyr/zephyr.hex"
+            ],
+            "group": "build",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "detail": "Wgrywa zbudowany firmware na nRF52805 przez Pico (CMSIS-DAP)."
+        },
+        {
+            "label": "Flash BLE module (west + pyOCD)",
+            "type": "shell",
+            "command": "west",
+            "args": [
+                "flash",
+                "--build-dir",
+                "${workspaceFolder}/build",
+                "--runner",
+                "pyocd",
+                "--target",
+                "nrf52805_xxaa"
+            ],
+            "group": "build",
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "detail": "Ta sama operacja przez west (nadpisuje domyslny --target=nrf52832 z board.cmake)."
+        }
+    ]
+}

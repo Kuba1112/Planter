@@ -34,7 +34,7 @@ sh1106_status_t SH1106_Init(sh1106_handle_t *disp){
 	        0xA1,
 	        0xC8,
 	        0xDA, 0x12,
-	        0x81, 0x7F,
+	        0x81, 0x20,
 	        0xA4,
 	        0xA6,
 	        0xD5, 0x50,
@@ -49,6 +49,12 @@ sh1106_status_t SH1106_Init(sh1106_handle_t *disp){
 	SH1106_Clear(disp);
 	disp->is_initialized = 1;
 
+	return SH1106_OK;
+}
+
+sh1106_status_t SH1106_SetContrast(sh1106_handle_t *disp, uint8_t contrast) {
+	SH1106_SendCommand(disp, 0x81);
+	SH1106_SendCommand(disp, contrast);
 	return SH1106_OK;
 }
 

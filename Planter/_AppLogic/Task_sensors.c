@@ -6,6 +6,7 @@
 #include "../_AppLogic/AppLogic.h"
 #include "../System/helpers.h"
 #include "../System/plants.h"
+#include "../BLE/ble_bthome.h"
 #include "main.h"
 
 extern ADC_HandleTypeDef hadc1;
@@ -22,10 +23,11 @@ void StartSensorsTask(void *argument){
     while(1){
         uint32_t current_rtc = Get_RTC_Counter();
 
-        // 24-hour cycle check
+        // 24-hour cycle check: archive completed day stats and reset accumulator
         if (current_rtc - start_24h_rtc >= 86400) {
+            last_day_stats = current_stats;
             analysis_ready = 1;
-            Plants_ResetStats();
+            Plants_ResetStats(&current_stats);
             start_24h_rtc = current_rtc;
         }
 
@@ -37,23 +39,38 @@ void StartSensorsTask(void *argument){
                 LightSens_ReadValues();
             }
 
-            // Record to stats
-            if (tsl25911.lux > 10.0f) {
-                // Day
-                current_stats.temp_day_sum += sht4x.tempCx100;
-                current_stats.temp_day_count++;
-            } else {
-                // Night
-                current_stats.temp_night_sum += sht4x.tempCx100;
-                current_stats.temp_night_count++;
+            // Hysteresis for Day/Night determination (> 15 lx: Day, < 5 lx: Night)
+            static uint8_t s_is_daytime = 1;
+            if (tsl25911.lux > 15.0f) {
+                s_is_daytime = 1;
+            } else if (tsl25911.lux < 5.0f) {
+                s_is_daytime = 0;
             }
 
-            current_stats.air_hum_sum += sht4x.air_hum;
-            current_stats.air_hum_count++;
+            // Sanity check for SHT4x readings (reject I2C bus glitches / -40°C artifacts)
+            if (sht4x.tempCx100 >= -2000 && sht4x.tempCx100 <= 7000 && sht4x.air_hum <= 100) {
+                if (s_is_daytime) {
+                    current_stats.temp_day_sum += sht4x.tempCx100;
+                    current_stats.temp_day_count++;
+                } else {
+                    current_stats.temp_night_sum += sht4x.tempCx100;
+                    current_stats.temp_night_count++;
+                }
 
-            const PlantProfile_t *p = &plant_profiles[sensor.plant_index];
-            if (tsl25911.lux >= p->light_min_lx && tsl25911.lux <= p->light_max_lx) {
-                current_stats.good_light_count++;
+                current_stats.air_hum_sum += sht4x.air_hum;
+                current_stats.air_hum_count++;
+            }
+
+            // Sanity check for TSL2591 readings (reject impossible lux spikes > 100k)
+            if (tsl25911.lux <= 100000) {
+                const PlantProfile_t *p = &plant_profiles[sensor.plant_index];
+                if (tsl25911.lux > p->light_max_lx) {
+                    current_stats.too_bright_count++;
+                } else if (tsl25911.lux >= p->light_min_lx) {
+                    current_stats.good_light_count++;
+                } else {
+                    current_stats.too_dark_count++;
+                }
             }
 
             last_10m_rtc = current_rtc;
@@ -64,35 +81,34 @@ void StartSensorsTask(void *argument){
             LightSens_ReadValues();
 
             if (!watering_active) {
-                // Trigger ADC conversion and get value
-                Sensors_PowerUp();
-                HAL_ADC_Start(&hadc1);
-                if (HAL_ADC_PollForConversion(&hadc1, 100) == HAL_OK) {
-                    uint32_t adc_raw_value = HAL_ADC_GetValue(&hadc1);
-                    hum_get_p(&sensor, adc_raw_value);
-                    // Analog watchdog interrupt handles the watering trigger automatically
+                SoilSens_Update(&sensor);
+                if (sensor.hum_p <= sensor.watering_point) {
+                    osThreadFlagsSet(WateringTaskHandle, FLAG_WATERING);
                 }
-                Sensors_PowerDown();
             }
 
             // Normal mode refresh rate
             osDelay(2000);
         } else {
-            // Wake up sensor for measurement
-            Sensors_PowerUp();
+            // Read filtered soil moisture with 35ms power stabilization & 16-sample averaging
+            SoilSens_Update(&sensor);
+
+            // Send BTHome telemetry packet over UART DMA to nRF52805
+            uint8_t batt_p = Battery_VoltageToPercent(Get_BatteryLevel());
+            BLE_SendBTHomePacket(sht4x.tempCx100, sht4x.air_hum, sensor.hum_p, batt_p);
+            BLE_WaitForTxComplete(10);
             
-            // Trigger ADC conversion to check soil moisture while asleep
-            HAL_ADC_Start(&hadc1);
-            if (HAL_ADC_PollForConversion(&hadc1, 100) == HAL_OK) {
-                uint32_t adc_raw_value = HAL_ADC_GetValue(&hadc1);
-                hum_get_p(&sensor, adc_raw_value);
+            // Check if soil is dry and needs watering
+            if (sensor.hum_p <= sensor.watering_point) {
+                // Wake up device and trigger watering task
+                device_is_awake = 1;
+                osThreadFlagsSet(WateringTaskHandle, FLAG_WATERING);
+                // Give WateringTask time to take control; do not enter STOP mode
+                osDelay(100);
+            } else {
+                // Soil is fine - go to sleep for 15 seconds
+                System_Sleep(15);
             }
-            
-            // Power off sensor
-            Sensors_PowerDown();
-            
-            // Sleep mode refresh rate (15 seconds) - This long delay triggers tickless idle
-            osDelay(15000);
         }
     }
 }

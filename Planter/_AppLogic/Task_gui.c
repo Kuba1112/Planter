@@ -10,10 +10,26 @@ extern sh1106_handle_t lcd_screen;
 extern sensor_handle_t sensor;
 extern sht_handle_t sht4x;
 
+/*
+ * Activity timestamp to use after returning from a screen/menu. A screen that was
+ * left because of inactivity already waited INACTIVITY_TIME, so the device should
+ * go to sleep at the next inactivity check instead of waiting another full period.
+ */
+static uint32_t activity_time_after_screen(uint8_t timed_out){
+    if (timed_out) {
+        return HAL_GetTick() - (INACTIVITY_TIME * 1000) - 1;
+    }
+    return HAL_GetTick();
+}
+
 void StartGUITask(void *argument){
     
     // Initial delay to let system start
     osDelay(100);
+
+    // Clear any startup power-on glitches on button lines
+    osThreadFlagsClear(FLAG_BTN_WAKEUP | FLAG_BTN_SETTINGS | FLAG_BTN_DETAILS | FLAG_BTN_DATA);
+
     uint32_t last_activity_time = HAL_GetTick();
 
     while(1){
@@ -26,24 +42,24 @@ void StartGUITask(void *argument){
                 if (!watering_active) {
                     if (flags & FLAG_BTN_SETTINGS) {
                         Sensors_PowerDown();
-                        settings_menu(&sensor, &lcd_screen);
+                        uint8_t timed_out = settings_menu(&sensor, &lcd_screen);
                         Sensors_PowerUp();
                         LCD_LoadHomeScreen(&lcd_screen);
-                        
+
                         // Clear pending flags that might have accumulated during menu
                         osThreadFlagsClear(FLAG_BTN_WAKEUP | FLAG_BTN_SETTINGS | FLAG_BTN_DETAILS | FLAG_BTN_DATA);
-                        last_activity_time = HAL_GetTick();
+                        last_activity_time = activity_time_after_screen(timed_out);
                     }
                     else if (flags & FLAG_BTN_DETAILS) {
-                        AppLogic_DetailsScreen(&sensor, &lcd_screen);
+                        uint8_t timed_out = AppLogic_DetailsScreen(&sensor, &lcd_screen);
                         LCD_LoadHomeScreen(&lcd_screen);
-                        last_activity_time = HAL_GetTick();
+                        last_activity_time = activity_time_after_screen(timed_out);
                         osThreadFlagsClear(FLAG_BTN_WAKEUP | FLAG_BTN_SETTINGS | FLAG_BTN_DETAILS | FLAG_BTN_DATA);
                     }
                     else if (flags & FLAG_BTN_DATA) {
-                        AppLogic_DataScreen(&sensor, &sht4x, &lcd_screen);
+                        uint8_t timed_out = AppLogic_DataScreen(&sensor, &sht4x, &lcd_screen);
                         LCD_LoadHomeScreen(&lcd_screen);
-                        last_activity_time = HAL_GetTick();
+                        last_activity_time = activity_time_after_screen(timed_out);
                         osThreadFlagsClear(FLAG_BTN_WAKEUP | FLAG_BTN_SETTINGS | FLAG_BTN_DETAILS | FLAG_BTN_DATA);
                     }
                 } else {
@@ -66,14 +82,12 @@ void StartGUITask(void *argument){
             if (!watering_active && (HAL_GetTick() - last_activity_time) > (INACTIVITY_TIME * 1000)) { 
                 device_is_awake = 0;
                 SH1106_Sleep(&lcd_screen);
-                Sensors_PowerDown();
             }
         } else {
             // Asleep, wait indefinitely for Wakeup flag
             uint32_t flags = osThreadFlagsWait(FLAG_BTN_WAKEUP, osFlagsWaitAny, osWaitForever);
             if (flags != osFlagsErrorTimeout && (flags & osFlagsError) == 0) {
                 device_is_awake = 1;
-                Sensors_PowerUp();
                 SH1106_Wakeup(&lcd_screen);
                 LCD_LoadHomeScreen(&lcd_screen);
                 last_activity_time = HAL_GetTick();

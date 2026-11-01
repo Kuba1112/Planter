@@ -24,6 +24,7 @@ sh1106_status_t SH1106_SetCursor(sh1106_handle_t *disp, uint8_t page, uint8_t co
 sh1106_status_t SH1106_PrintChar(sh1106_handle_t *disp, char c);
 sh1106_status_t SH1106_PrintString(sh1106_handle_t *disp, const char *str);
 sh1106_status_t SH1106_Init(sh1106_handle_t *disp);
+sh1106_status_t SH1106_SetContrast(sh1106_handle_t *disp, uint8_t contrast);
 sh1106_status_t SH1106_Sleep(sh1106_handle_t *disp);
 sh1106_status_t SH1106_Wakeup(sh1106_handle_t *disp);
 

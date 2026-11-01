@@ -73,8 +73,14 @@ extern void SystemClock_Config(void);
 #define BUTTON_C_Pin GPIO_PIN_11
 #define BUTTON_C_GPIO_Port GPIOB
 #define BUTTON_C_EXTI_IRQn EXTI15_10_IRQn
+#define RF_RST_Pin GPIO_PIN_14
+#define RF_RST_GPIO_Port GPIOB
 #define SENSOR_POWER_Pin GPIO_PIN_15
 #define SENSOR_POWER_GPIO_Port GPIOB
+#define RF_UART_PD_Pin GPIO_PIN_11
+#define RF_UART_PD_GPIO_Port GPIOA
+#define RF_WAKEUP_Pin GPIO_PIN_12
+#define RF_WAKEUP_GPIO_Port GPIOA
 
 /* USER CODE BEGIN Private defines */
 

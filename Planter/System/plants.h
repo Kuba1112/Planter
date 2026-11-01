@@ -24,15 +24,18 @@ typedef struct {
     uint16_t temp_night_count;
     uint16_t air_hum_count;
     uint16_t good_light_count;
+    uint16_t too_bright_count;
+    uint16_t too_dark_count;
 } PlantStats_t;
 
 #define NUM_PLANT_PROFILES 3
 
 extern const PlantProfile_t plant_profiles[NUM_PLANT_PROFILES];
 extern PlantStats_t current_stats;
+extern PlantStats_t last_day_stats;
 extern uint8_t analysis_ready;
 
-void Plants_ResetStats(void);
-void Plants_Evaluate(uint8_t plant_idx, char* light_res, char* temp_res, char* hum_res);
+void Plants_ResetStats(PlantStats_t *stats);
+void Plants_Evaluate(uint8_t plant_idx, const PlantStats_t *stats, char* light_res, char* temp_res, char* hum_res);
 
 #endif /* PLANTS_H_ */

@@ -23,6 +23,6 @@ enum settings{
 };
 
 // ---------------------------------------------- functions ---------------------------------------
-void settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp);
+uint8_t settings_menu(sensor_handle_t *sensor, sh1106_handle_t *disp);
 
 #endif /* SRC_SETTINGS_H_ */

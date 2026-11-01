@@ -52,36 +52,25 @@
 extern void SystemClock_Config(void);
 /* USER CODE END FunctionPrototypes */
 
-/* USER CODE BEGIN VPORT_SUPPORT_TICKS_AND_SLEEP */
-__weak void vPortSuppressTicksAndSleep( TickType_t xExpectedIdleTime )
+/* USER CODE BEGIN PREPOSTSLEEP */
+__weak void PreSleepProcessing(uint32_t *ulExpectedIdleTime)
 {
-  // Generated when configUSE_TICKLESS_IDLE == 2.
-  // Function called in tasks.c (in portTASK_FUNCTION).
-  // TO BE COMPLETED or TO BE REPLACED by a user one, overriding that weak one.
+/* place for user code */
 }
-/* USER CODE END VPORT_SUPPORT_TICKS_AND_SLEEP */
+
+__weak void PostSleepProcessing(uint32_t *ulExpectedIdleTime)
+{
+/* place for user code */
+}
+/* USER CODE END PREPOSTSLEEP */
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
-void PreSleepProcessing(uint32_t *ulExpectedIdleTime)
+void vApplicationIdleHook(void)
 {
-  if (*ulExpectedIdleTime >= 1000) 
-  {
-      uint32_t sleep_seconds = (*ulExpectedIdleTime) / 1000;
-      Set_RTC_Alarm_Seconds(sleep_seconds);
-      HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON, PWR_STOPENTRY_WFI);
-  } 
-  else 
-  {
-      __WFI(); 
-  }
-}
-void PostSleepProcessing(uint32_t *ulExpectedIdleTime)
-{
-  if (*ulExpectedIdleTime >= 1000) 
-  {
-      SystemClock_Config();
-  }
+  /* Enter Sleep mode via WFI to halt the CPU core clock during idle slices.
+   * SysTick and all peripherals continue running, keeping FreeRTOS time 100% accurate. */
+  __WFI();
 }
 /* USER CODE END Application */
 
