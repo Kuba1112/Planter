@@ -1,11 +1,9 @@
 /**
  * @file ui_controller.cpp
- * @brief Implementation of @ref ui::UiController.
+ * @brief Implementation of @ref ui::UiController using framebuffer @ref ui::DisplayRenderer.
  */
 
 #include "ui_controller.hpp"
-#include <cstdio>
-#include <cstring>
 #include "buttons.hpp"
 #include "cmsis_os.h"
 #include "main.h"
@@ -35,30 +33,33 @@ UiController::UiController(DisplayRenderer& renderer,
 
 void UiController::showHome() {
     last_watering_phase_ = domain::WateringPhase::Idle;
-    renderer_.clear();
-    renderer_.drawHomeFrame();
+    renderer_.invalidateAll();
     refreshHome();
 }
 
 void UiController::refreshHome() {
     const domain::TelemetrySnapshot snap = telemetry_.snapshot();
-    renderer_.printTemp(snap.temp_c_x100, 2u, 2u);
-    renderer_.printAirHum(snap.air_hum_pct, 3u, 2u);
-    renderer_.printSoilHum(snap.soil_hum_pct, 6u, 2u);
+    const domain::UserSettings cfg = settings_.get();
+    renderer_.renderHomeScreen(domain::plantProfileAt(cfg.plant_index).name,
+                               snap.battery_pct,
+                               snap.temp_c_x100,
+                               snap.air_hum_pct,
+                               snap.soil_hum_pct,
+                               cfg.watering_point);
+    renderer_.flush();
 }
 
 void UiController::renderWatering(domain::WateringPhase phase) {
-    if (phase != last_watering_phase_) {
-        last_watering_phase_ = phase;
-        if (phase == domain::WateringPhase::Pumping) {
-            renderer_.drawWateringScreen();
-        } else if (phase == domain::WateringPhase::Soaking) {
-            renderer_.drawSoakingScreen();
-        }
-    }
-    if (phase == domain::WateringPhase::Soaking) {
-        const domain::TelemetrySnapshot snap = telemetry_.snapshot();
-        renderer_.printSoilHum(snap.soil_hum_pct, 5u, 2u);
+    const domain::TelemetrySnapshot snap = telemetry_.snapshot();
+    last_watering_phase_ = phase;
+
+    if (phase == domain::WateringPhase::Pumping) {
+        renderer_.renderWateringScreen(snap.soil_hum_pct);
+        renderer_.flush();
+    } else if (phase == domain::WateringPhase::Soaking) {
+        renderer_.renderSoakingScreen(snap.soil_hum_pct,
+                                      domain::WateringController::kTargetMoisturePct);
+        renderer_.flush();
     }
 }
 
@@ -83,56 +84,45 @@ bool UiController::runDetailsScreen() {
 
     const uint8_t volts = static_cast<uint8_t>(snap.battery_centi_v / 100u);
     const uint8_t cents = static_cast<uint8_t>(snap.battery_centi_v % 100u);
-    renderer_.drawDetailsScreen(volts, cents, snap.battery_pct, hours_ago);
+    renderer_.renderDetailsScreen(volts, cents, snap.battery_pct, hours_ago);
+    renderer_.flush();
 
     const uint32_t opened_at = HAL_GetTick();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
         if ((HAL_GetTick() - opened_at) > kInactivityTimeoutMs) {
-            renderer_.clear();
             return true;
         }
         if (bsp::Buttons::consumeClick(bsp::ButtonId::A) ||
             bsp::Buttons::consumeClick(bsp::ButtonId::B) ||
             bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
-            renderer_.clear();
             return false;
         }
         osDelay(kMenuPollStepMs);
     }
-    renderer_.clear();
     return true;
 }
 
 bool UiController::runLightLuxScreen() {
-    renderer_.clear();
-    renderer_.setCursor(1u, 10u); renderer_.printString("Light Sensor");
-    renderer_.setCursor(3u, 20u); renderer_.printString("Intensity:");
-
     uint32_t last_print = 0u;
     const uint32_t opened_at = HAL_GetTick();
+
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
         if ((HAL_GetTick() - opened_at) > kInactivityTimeoutMs) {
-            renderer_.clear();
             return true;
         }
-        if ((HAL_GetTick() - last_print) > 500u) {
+        if ((last_print == 0u) || ((HAL_GetTick() - last_print) > 500u)) {
             const domain::TelemetrySnapshot snap = telemetry_.snapshot();
-            char buf[24];
-            (void)std::snprintf(buf, sizeof(buf), "  %lu lx  ",
-                                static_cast<unsigned long>(snap.light_lux));
-            renderer_.setCursor(5u, 20u);
-            renderer_.printString(buf);
+            renderer_.renderLightLuxScreen(snap.light_lux);
+            renderer_.flush();
             last_print = HAL_GetTick();
         }
         if (bsp::Buttons::consumeClick(bsp::ButtonId::A) ||
             bsp::Buttons::consumeClick(bsp::ButtonId::B) ||
             bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
-            renderer_.clear();
             return false;
         }
         osDelay(kMenuPollStepMs);
     }
-    renderer_.clear();
     return true;
 }
 
@@ -140,35 +130,16 @@ bool UiController::runDataScreen() {
     const domain::UserSettings cfg = settings_.get();
     const domain::PlantEvaluation eval = stats_.evaluateLastDay(cfg.plant_index);
 
-    renderer_.clear();
-    renderer_.setCursor(1u, 10u);
-    renderer_.printString("24H Analysis");
-
-    if (!eval.ready) {
-        renderer_.setCursor(3u, 2u); renderer_.printString("Wait for first");
-        renderer_.setCursor(4u, 2u); renderer_.printString("24h cycle to");
-        renderer_.setCursor(5u, 2u); renderer_.printString("see analysis.");
-    } else {
-        char buf[24];
-        (void)std::snprintf(buf, sizeof(buf), "Light:%s", eval.light_status);
-        renderer_.setCursor(3u, 0u); renderer_.printString(buf);
-
-        (void)std::snprintf(buf, sizeof(buf), "Temp: %s", eval.temp_status);
-        renderer_.setCursor(5u, 0u); renderer_.printString(buf);
-
-        (void)std::snprintf(buf, sizeof(buf), "Hum: %s", eval.hum_status);
-        renderer_.setCursor(7u, 0u); renderer_.printString(buf);
-    }
+    renderer_.renderDataScreen(eval.ready, eval.light_status, eval.temp_status, eval.hum_status);
+    renderer_.flush();
 
     const uint32_t opened_at = HAL_GetTick();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
         if ((HAL_GetTick() - opened_at) > kInactivityTimeoutMs) {
-            renderer_.clear();
             return true;
         }
         if (bsp::Buttons::consumeClick(bsp::ButtonId::A) ||
             bsp::Buttons::consumeClick(bsp::ButtonId::B)) {
-            renderer_.clear();
             return false;
         }
         if (bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
@@ -176,26 +147,18 @@ bool UiController::runDataScreen() {
         }
         osDelay(kMenuPollStepMs);
     }
-    renderer_.clear();
     return true;
 }
 
 bool UiController::measureCalibrationStep(const char* prompt_line1, uint16_t& out_raw) {
-    renderer_.clear();
-    renderer_.setCursor(1u, 10u); renderer_.printString(prompt_line1);
-    renderer_.setCursor(2u, 10u); renderer_.printString("sensor measurement");
-    renderer_.setCursor(6u, 10u); renderer_.printString("Save -> O button");
-
     const uint32_t step_start = HAL_GetTick();
-    char raw_str[20];
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
         if ((HAL_GetTick() - step_start) > kCalibTimeoutMs) {
             return false;
         }
         const uint16_t raw = sensors_.readSoilRaw();
-        (void)std::snprintf(raw_str, sizeof(raw_str), "Raw: %4u   ", static_cast<unsigned>(raw));
-        renderer_.setCursor(4u, 10u);
-        renderer_.printString(raw_str);
+        renderer_.renderCalibrationStep(prompt_line1, raw);
+        renderer_.flush();
 
         osDelay(80u);
         if (bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
@@ -213,33 +176,30 @@ bool UiController::runCalibration(domain::UserSettings& draft) {
     uint16_t dry_raw = draft.calib_max;
     uint16_t wet_raw = draft.calib_min;
 
-    bool ok = measureCalibrationStep("Please, take DRY", dry_raw);
+    bool ok = measureCalibrationStep("Calib: DRY soil", dry_raw);
     if (ok) {
         osDelay(200u);
-        ok = measureCalibrationStep("Please, take WET", wet_raw);
+        ok = measureCalibrationStep("Calib: WET soil", wet_raw);
     }
 
     soil_adc_.setWatchdogThreshold(old_htr);
 
-    renderer_.clear();
-    renderer_.setCursor(4u, 40u); renderer_.printString("Calibration");
     if (ok) {
         draft.calib_max = dry_raw;
         draft.calib_min = wet_raw;
         draft.sanitizeCalibration();
-        renderer_.setCursor(5u, 40u); renderer_.printString("complete!");
+        renderer_.renderMessageScreen("Calibration", "Calibration", "complete!");
     } else {
-        renderer_.setCursor(5u, 40u); renderer_.printString("cancelled");
+        renderer_.renderMessageScreen("Calibration", "Calibration", "cancelled");
     }
+    renderer_.flush();
     osDelay(2000u);
     return !ok;
 }
 
 bool UiController::askCalibration(domain::UserSettings& draft) {
-    renderer_.clear();
-    renderer_.setCursor(1u, 2u); renderer_.printString("Do you want to");
-    renderer_.setCursor(2u, 2u); renderer_.printString("begin calibration?");
-    renderer_.setCursor(4u, 2u); renderer_.printString("YES(UP) <-> NO(DOWN)");
+    renderer_.renderCalibrationPrompt();
+    renderer_.flush();
 
     const uint32_t asked_at = HAL_GetTick();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
@@ -265,7 +225,6 @@ void UiController::persistSettings(const domain::UserSettings& draft) {
 
 bool UiController::runSettingsMenu() {
     power_.sensorsPowerDown();
-    renderer_.clear();
     osDelay(300u);
 
     domain::UserSettings draft = settings_.get();
@@ -273,13 +232,9 @@ bool UiController::runSettingsMenu() {
     uint8_t selected = 0u; /* 0=calib, 1=watering_point, 2=plant */
     bool calib_trigger = false;
     bool timed_out = false;
+    bool needs_redraw = true;
 
-    uint32_t last_refresh = 0u;
     uint32_t last_input = HAL_GetTick();
-    char buf[24];
-
-    renderer_.setCursor(1u, 2u);
-    renderer_.printString("Settings");
 
     for (uint32_t iter = 0u; iter < kMaxUiLoopIter; ++iter) {
         if ((HAL_GetTick() - last_input) > kInactivityTimeoutMs) {
@@ -288,22 +243,14 @@ bool UiController::runSettingsMenu() {
             break;
         }
 
-        if ((HAL_GetTick() - last_refresh) >= 100u) {
-            last_refresh = HAL_GetTick();
-            const char c0 = (selected == 0u) ? (edit_mode ? '*' : '>') : ' ';
-            const char c1 = (selected == 1u) ? (edit_mode ? '*' : '>') : ' ';
-            const char c2 = (selected == 2u) ? (edit_mode ? '*' : '>') : ' ';
-
-            (void)std::snprintf(buf, sizeof(buf), "%c Calibration: %u", c0, calib_trigger ? 1u : 0u);
-            renderer_.setCursor(3u, 2u); renderer_.printString(buf);
-
-            (void)std::snprintf(buf, sizeof(buf), "%c Watering point:%3u%%",
-                                c1, static_cast<unsigned>(draft.watering_point));
-            renderer_.setCursor(5u, 2u); renderer_.printString(buf);
-
-            (void)std::snprintf(buf, sizeof(buf), "%c Plant:%-12s",
-                                c2, domain::plantProfileAt(draft.plant_index).name);
-            renderer_.setCursor(7u, 2u); renderer_.printString(buf);
+        if (needs_redraw) {
+            renderer_.renderSettingsScreen(selected,
+                                           edit_mode,
+                                           calib_trigger,
+                                           draft.watering_point,
+                                           domain::plantProfileAt(draft.plant_index).name);
+            renderer_.flush();
+            needs_redraw = false;
         }
 
         if (bsp::Buttons::isPressed(bsp::ButtonId::A)) {
@@ -315,6 +262,7 @@ bool UiController::runSettingsMenu() {
                 selected--;
             }
             last_input = HAL_GetTick();
+            needs_redraw = true;
             osDelay(150u);
         }
 
@@ -327,6 +275,7 @@ bool UiController::runSettingsMenu() {
                 selected++;
             }
             last_input = HAL_GetTick();
+            needs_redraw = true;
             osDelay(150u);
         }
 
@@ -340,6 +289,7 @@ bool UiController::runSettingsMenu() {
                 break;
             } else if (hold_ms > 30u) {
                 edit_mode = !edit_mode;
+                needs_redraw = true;
                 osDelay(150u);
             }
         }
@@ -347,21 +297,19 @@ bool UiController::runSettingsMenu() {
         if (calib_trigger) {
             const bool calib_timed_out = askCalibration(draft);
             calib_trigger = false;
+            edit_mode = false;
             if (calib_timed_out) {
                 persistSettings(draft);
                 timed_out = true;
                 break;
             }
             last_input = HAL_GetTick();
-            renderer_.clear();
-            renderer_.setCursor(1u, 10u);
-            renderer_.printString("Settings");
+            needs_redraw = true;
         }
 
         osDelay(20u);
     }
 
-    renderer_.clear();
     power_.sensorsPowerUp();
     return timed_out;
 }

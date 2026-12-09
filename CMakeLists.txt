@@ -118,8 +118,7 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Planter/domain/watering_controller.cpp
   Planter/domain/bthome_service.cpp
 
-  # UI layer (C++ & Flash graphics asset)
-  Planter/ui/graphics.c
+  # UI layer (C++)
   Planter/ui/display_renderer.cpp
   Planter/ui/ui_controller.cpp
 
