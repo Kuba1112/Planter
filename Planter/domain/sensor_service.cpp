@@ -1,0 +1,92 @@
+/**
+ * @file sensor_service.cpp
+ * @brief Implementation of @ref domain::SensorService.
+ */
+
+#include "sensor_service.hpp"
+#include <array>
+#include "cmsis_os.h"
+
+namespace domain {
+
+SensorService::SensorService(struct air_sensor* air,
+                             struct light_sensor* light,
+                             bsp::SoilAdc& soil_adc,
+                             bsp::BatteryAdc& battery_adc,
+                             const SettingsStore& settings,
+                             TelemetryStore& telemetry)
+    : air_(air),
+      light_(light),
+      soil_adc_(soil_adc),
+      battery_adc_(battery_adc),
+      settings_(settings),
+      telemetry_(telemetry) {}
+
+uint32_t SensorService::median3(uint32_t a, uint32_t b, uint32_t c) {
+    if (a > b) { const uint32_t t = a; a = b; b = t; }
+    if (b > c) { const uint32_t t = b; b = c; c = t; }
+    if (a > b) { const uint32_t t = a; a = b; b = t; }
+    return b;
+}
+
+bool SensorService::sampleAir() {
+    uint32_t wait_ms = 0u;
+    if (air_sensor_start(air_, &wait_ms) != DRIVER_STATUS_OK) {
+        return false;
+    }
+    if (wait_ms > 0u) {
+        osDelay(wait_ms);
+    }
+
+    struct air_sensor_data data{};
+    if (air_sensor_read(air_, &data) != DRIVER_STATUS_OK) {
+        return false;
+    }
+
+    telemetry_.updateAir(data.temperature_c_x100, data.humidity_pct);
+    return true;
+}
+
+bool SensorService::sampleLightMedian() {
+    std::array<uint32_t, 3> samples{};
+
+    for (size_t i = 0u; i < samples.size(); ++i) {
+        uint32_t wait_ms = 0u;
+        if (light_sensor_start(light_, &wait_ms) != DRIVER_STATUS_OK) {
+            return false;
+        }
+        if (wait_ms > 0u) {
+            osDelay(wait_ms);
+        }
+
+        struct light_sensor_data data{};
+        if (light_sensor_read(light_, &data) != DRIVER_STATUS_OK) {
+            return false;
+        }
+        samples[i] = data.lux;
+    }
+
+    telemetry_.updateLight(median3(samples[0], samples[1], samples[2]));
+    return true;
+}
+
+uint8_t SensorService::sampleSoil() {
+    const uint16_t raw = soil_adc_.readRawFiltered();
+    const UserSettings cfg = settings_.get();
+    const uint8_t pct = cfg.rawToMoisturePercent(raw);
+    telemetry_.updateSoil(raw, pct);
+    return pct;
+}
+
+uint16_t SensorService::readSoilRaw() {
+    return soil_adc_.readRawFiltered();
+}
+
+uint8_t SensorService::sampleBattery() {
+    const uint16_t centi_v = battery_adc_.readVoltageCentiV();
+    const uint8_t pct = bsp::BatteryAdc::voltageToPercent(centi_v);
+    telemetry_.updateBattery(centi_v, pct);
+    return pct;
+}
+
+} // namespace domain

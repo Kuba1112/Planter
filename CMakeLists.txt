@@ -7,8 +7,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 # Project definition
 project(PlantCareFinal)
 
-# Enable CMake support for ASM and C/CPP languages
-enable_language(C ASM)
+# Enable CMake support for ASM, C, and C++ languages
+enable_language(C CXX ASM)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(BUILD_UNIT_0_NAME PlantCareFinal)
 
@@ -49,19 +52,28 @@ file(CONFIGURE OUTPUT "${PLANTER_GENERATED_DIR}/bthome_secrets.h" CONTENT
 ")
 
 # Compiler options
+target_compile_definitions(${BUILD_UNIT_0_NAME} PRIVATE
+  USE_HAL_DRIVER
+  STM32F103xB
+)
+
 target_compile_options(${BUILD_UNIT_0_NAME} PRIVATE
   # User defined compiler options
   -Os
+  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+  $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>
 )
 
 # Linker options
-target_link_options(${BUILD_UNIT_0_NAME} PRIVATE 
+target_link_options(${BUILD_UNIT_0_NAME} PRIVATE
   # User defined linker options
 )
 
 # Add sources to executable/library
 target_sources(${BUILD_UNIT_0_NAME} PRIVATE
-  # User defined sources
+  # STM32 HAL & FreeRTOS (C)
   Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_uart.c
   Core/Src/stm32f1xx_hal_timebase_tim.c
   Core/Src/freertos.c
@@ -75,53 +87,67 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c
   Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c
   Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
-  Planter/_AppLogic/AppLogic.c
-  Planter/_AppLogic/Task_gui.c
-  Planter/_AppLogic/Task_sensors.c
-  Planter/_AppLogic/Task_watering.c
-  Planter/_AppLogic/Task_ble.c
-  Planter/BLE/ble_bthome.c
+
+  # Hardware Drivers: Proxy + Adapter + Virtual API (C)
+  PlanterDrivers/SHT4x/sht4x_proxy.c
+  PlanterDrivers/SHT4x/sht4x_adapter.c
+  PlanterDrivers/TSL25911/tsl25911_proxy.c
+  PlanterDrivers/TSL25911/tsl25911_adapter.c
+  PlanterDrivers/SH1106/sh1106_proxy.c
+  PlanterDrivers/SH1106/sh1106_adapter.c
+
+  # Crypto (C)
   Planter/Crypto/aes.c
   Planter/Crypto/aes_ccm.c
-  Planter/Screen/Lcd.c
-  Planter/Screen/Lcd_graphics.c
-  Planter/Air_Sensor/air_sens.c
-  Planter/Soil_Sensor/soil_sens.c
-  Planter/Light_Sensor/light_sens.c
-  Planter/System/helpers.c
-  Planter/System/watering.c
-  Planter/System/settings.c
-  Planter/System/plants.c
 
-  # User drivers
-  PlanterDrivers/SH1106/sh1106.c
-  PlanterDrivers/SH1106/sh1106_shim.c
-  PlanterDrivers/SHT4x/sht4x.c
-  PlanterDrivers/SHT4x/sht4x_shim.c
-  PlanterDrivers/TSL25911/tsl25911.c
-  PlanterDrivers/TSL25911/tsl25911_shim.c
+  # BSP layer (C++)
+  Planter/bsp/stm32_i2c_bus.cpp
+  Planter/bsp/power_control.cpp
+  Planter/bsp/soil_adc.cpp
+  Planter/bsp/battery_adc.cpp
+  Planter/bsp/pump_actuator.cpp
+  Planter/bsp/flash_storage.cpp
+  Planter/bsp/ble_uart.cpp
+  Planter/bsp/buttons.cpp
+
+  # Domain layer (C++)
+  Planter/domain/plant_stats.cpp
+  Planter/domain/settings.cpp
+  Planter/domain/telemetry_store.cpp
+  Planter/domain/sensor_service.cpp
+  Planter/domain/watering_controller.cpp
+  Planter/domain/bthome_service.cpp
+
+  # UI layer (C++ & Flash graphics asset)
+  Planter/ui/graphics.c
+  Planter/ui/display_renderer.cpp
+  Planter/ui/ui_controller.cpp
+
+  # Application composition & C bridge (C++)
+  Planter/app/app.cpp
+  Planter/app/app_bridge.cpp
 )
 
 # Add include directories
 target_include_directories(${BUILD_UNIT_0_NAME} PRIVATE
-  # User defined include directories
   ${PLANTER_GENERATED_DIR}
   Middlewares/Third_Party/FreeRTOS/Source/include
   Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2
   Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3
-  Planter/_AppLogic
-  Planter/BLE
-  Planter/Crypto
-  Planter/Screen
-  Planter/Air_Sensor
-  Planter/Soil_Sensor
-  Planter/Light_Sensor
-  Planter/System
 
-  # User drivers include directories
-  PlanterDrivers/SH1106
+  # Driver layer includes
+  PlanterDrivers/common
   PlanterDrivers/SHT4x
   PlanterDrivers/TSL25911
+  PlanterDrivers/SH1106
+
+  # Application layer includes
+  Planter/Crypto
+  Planter/rtos
+  Planter/bsp
+  Planter/domain
+  Planter/ui
+  Planter/app
 )
 
 # Link math library

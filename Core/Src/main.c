@@ -22,8 +22,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "AppLogic.h"
-#include "Events.h"
+#include "app_bridge.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -153,7 +152,7 @@ int main(void)
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
 
-  AppLogic_Init();
+  App_EarlyInit();
 
   /* USER CODE END 2 */
 
@@ -162,7 +161,6 @@ int main(void)
 
   /* USER CODE BEGIN RTOS_MUTEX */
   /* add mutexes, ... */
-  i2c_mutex = osMutexNew(NULL);
   /* USER CODE END RTOS_MUTEX */
 
   /* USER CODE BEGIN RTOS_SEMAPHORES */
@@ -193,6 +191,7 @@ int main(void)
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   BLETaskHandle = osThreadNew(StartBLETask, NULL, &BLETask_attributes);
+  App_InitRtos(GUITaskHandle, WateringTaskHandle, BLETaskHandle);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -684,25 +683,13 @@ static void MX_GPIO_Init(void)
 
 //	BUTTON WAKEUP FROM SLEEP MODE / BUTTON INT TO OPEN MENU
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin){
-    if (!device_is_awake) {
-        device_is_awake = 1;
-        osThreadFlagsSet(GUITaskHandle, FLAG_BTN_WAKEUP);
-    } else {
-        if (GPIO_Pin == BUTTON_C_Pin) {
-            osThreadFlagsSet(GUITaskHandle, FLAG_BTN_SETTINGS);
-        }
-        else if(GPIO_Pin == BUTTON_B_Pin){
-            osThreadFlagsSet(GUITaskHandle, FLAG_BTN_DETAILS);
-        }
-        else if(GPIO_Pin == BUTTON_A_Pin){
-            osThreadFlagsSet(GUITaskHandle, FLAG_BTN_DATA);
-        }
-    }
+    App_OnButtonIrq(GPIO_Pin);
 }
 
 //	CALLBACK FOR ADC WATERING LEVEL DETECTION 
-void HAL_ADC_LevelOutOfWindowCallback(ADC_HandleTypeDef* hadc1){
-	osThreadFlagsSet(WateringTaskHandle, FLAG_WATERING);
+void HAL_ADC_LevelOutOfWindowCallback(ADC_HandleTypeDef* hadc){
+    (void)hadc;
+    App_OnAdcWatchdogIrq();
 }
 
 /* USER CODE END 4 */

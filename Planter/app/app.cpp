@@ -1,0 +1,282 @@
+/**
+ * @file app.cpp
+ * @brief Implementation of @ref app::App (composition root and RTOS task loops).
+ */
+
+#include "app.hpp"
+
+namespace app {
+
+namespace {
+constexpr uint32_t kDayPeriodS       = 86400u;
+constexpr uint32_t kSamplePeriodS    = 600u;
+constexpr uint32_t kSleepCycleS      = 15u;
+constexpr uint32_t kAwakePollMs      = 2000u;
+constexpr uint32_t kBleBroadcastMs   = 15000u;
+} // namespace
+
+App::App(I2C_HandleTypeDef* hi2c,
+         ADC_HandleTypeDef* hadc,
+         RTC_HandleTypeDef* hrtc,
+         TIM_HandleTypeDef* htim_pump,
+         UART_HandleTypeDef* huart_ble)
+    : i2c_bus_(hi2c, i2c_mutex_),
+      power_(hrtc, hadc, SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin),
+      soil_adc_(hadc, power_),
+      battery_adc_(hadc),
+      pump_(htim_pump, TIM_CHANNEL_4),
+      ble_uart_(huart_ble, hrtc, ble_tx_mutex_),
+      settings_(flash_, settings_mutex_),
+      telemetry_(telemetry_mutex_),
+      stats_(stats_mutex_),
+      sensors_(sht4x_adapter_as_air_sensor(&sht4x_adapter_),
+               tsl25911_adapter_as_light_sensor(&tsl25911_adapter_),
+               soil_adc_,
+               battery_adc_,
+               settings_,
+               telemetry_),
+      watering_(pump_, sensors_, settings_, power_),
+      bthome_(ble_uart_, settings_, ble_counter_mutex_),
+      renderer_(sh1106_adapter_as_display(&sh1106_adapter_)),
+      ui_(renderer_, telemetry_, settings_, stats_, sensors_, soil_adc_, power_) {}
+
+void App::earlyInit() {
+    power_.configureUnusedPins();
+}
+
+void App::initRtos(osThreadId_t gui_thread,
+                   osThreadId_t watering_thread,
+                   osThreadId_t ble_thread) {
+    (void)i2c_mutex_.init();
+    (void)settings_mutex_.init();
+    (void)telemetry_mutex_.init();
+    (void)stats_mutex_.init();
+    (void)ble_tx_mutex_.init();
+    (void)ble_counter_mutex_.init();
+
+    gui_flags_.bind(gui_thread);
+    watering_flags_.bind(watering_thread);
+    ble_flags_.bind(ble_thread);
+}
+
+void App::runInitTask() {
+    osDelay(50u);
+
+    /* 1. Load persistent settings & configure ADC watchdog */
+    settings_.load(power_.rtcCounter());
+    const domain::UserSettings cfg = settings_.get();
+    soil_adc_.setWatchdogThreshold(cfg.wateringPointRaw());
+
+    /* 2. Configure C Hardware Proxies & Virtual API Adapters */
+    struct i2c_bus* bus = i2c_bus_.asI2cBus();
+
+    (void)sh1106_proxy_init(&sh1106_proxy_);
+    (void)sh1106_proxy_configure(&sh1106_proxy_, bus, SH1106_DEFAULT_I2C_ADDR);
+    (void)sh1106_adapter_init(&sh1106_adapter_, &sh1106_proxy_);
+
+    (void)sht4x_proxy_init(&sht4x_proxy_);
+    (void)sht4x_proxy_configure(&sht4x_proxy_, bus, SHT4X_DEFAULT_I2C_ADDR, SHT4X_PRECISION_HIGH);
+    osDelay(SHT4X_RESET_DELAY_MS);
+    (void)sht4x_adapter_init(&sht4x_adapter_, &sht4x_proxy_);
+
+    (void)tsl25911_proxy_init(&tsl25911_proxy_);
+    const struct tsl25911_config tsl_cfg = {
+        TSL25911_DEFAULT_I2C_ADDR,
+        TSL25911_GAIN_MEDIUM,
+        TSL25911_INT_100MS
+    };
+    (void)tsl25911_proxy_configure(&tsl25911_proxy_, bus, &tsl_cfg);
+    (void)tsl25911_adapter_init(&tsl25911_adapter_, &tsl25911_proxy_);
+
+    /* 3. Initialize BLE and power up sensors */
+    bthome_.init();
+    power_.sensorsPowerUp();
+    ui_.showHome();
+
+    (void)coordinator_.wakeFromSleep();
+    osThreadExit();
+}
+
+void App::runSensorsTask() {
+    osDelay(100u);
+    uint32_t last_10m_rtc = power_.rtcCounter();
+    uint32_t start_24h_rtc = last_10m_rtc;
+
+    for (;;) {
+        const uint32_t now_rtc = power_.rtcCounter();
+
+        if ((now_rtc - start_24h_rtc) >= kDayPeriodS) {
+            stats_.finishDayCycle();
+            start_24h_rtc = now_rtc;
+        }
+
+        if ((now_rtc - last_10m_rtc) >= kSamplePeriodS) {
+            if (coordinator_.isSleeping()) {
+                (void)sensors_.sampleAir();
+                (void)sensors_.sampleLightMedian();
+            }
+            const domain::TelemetrySnapshot snap = telemetry_.snapshot();
+            const domain::UserSettings cfg = settings_.get();
+            stats_.recordSample(cfg.plant_index, snap.temp_c_x100, snap.air_hum_pct, snap.light_lux);
+            last_10m_rtc = now_rtc;
+        }
+
+        if (coordinator_.isAwake()) {
+            (void)sensors_.sampleAir();
+            (void)sensors_.sampleLightMedian();
+
+            if (!coordinator_.isWatering()) {
+                const uint8_t soil_pct = sensors_.sampleSoil();
+                const domain::UserSettings cfg = settings_.get();
+                if (soil_pct <= cfg.watering_point) {
+                    watering_flags_.set(rtos::WateringFlag::Start);
+                }
+            }
+            osDelay(kAwakePollMs);
+        } else {
+            const uint8_t soil_pct = sensors_.sampleSoil();
+            (void)sensors_.sampleBattery();
+            const domain::TelemetrySnapshot snap = telemetry_.snapshot();
+            (void)bthome_.sendTelemetry(snap);
+
+            const domain::UserSettings cfg = settings_.get();
+            if (soil_pct <= cfg.watering_point) {
+                (void)coordinator_.wakeFromSleep();
+                gui_flags_.set(rtos::GuiFlag::Wakeup);
+                watering_flags_.set(rtos::WateringFlag::Start);
+                osDelay(100u);
+            } else {
+                power_.enterStopMode(kSleepCycleS);
+            }
+        }
+    }
+}
+
+uint32_t App::activityTimeAfterScreen(bool timed_out) {
+    if (timed_out) {
+        return HAL_GetTick() - ui::UiController::kInactivityTimeoutMs - 1u;
+    }
+    return HAL_GetTick();
+}
+
+void App::runGuiTask() {
+    osDelay(100u);
+    rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
+
+    uint32_t last_activity = HAL_GetTick();
+    bool was_watering = false;
+
+    for (;;) {
+        if (coordinator_.isAwake()) {
+            const uint32_t flags = rtos::ThreadFlags<rtos::GuiFlag>::waitAny(
+                rtos::toMask(rtos::GuiFlag::All), 500u);
+
+            if (flags != 0u) {
+                if (!coordinator_.isWatering()) {
+                    if ((flags & rtos::toMask(rtos::GuiFlag::Settings)) != 0u) {
+                        const bool timed_out = ui_.runSettingsMenu();
+                        ui_.showHome();
+                        rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
+                        last_activity = activityTimeAfterScreen(timed_out);
+                    } else if ((flags & rtos::toMask(rtos::GuiFlag::Details)) != 0u) {
+                        const bool timed_out = ui_.runDetailsScreen();
+                        ui_.showHome();
+                        rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
+                        last_activity = activityTimeAfterScreen(timed_out);
+                    } else if ((flags & rtos::toMask(rtos::GuiFlag::Data)) != 0u) {
+                        const bool timed_out = ui_.runDataScreen();
+                        ui_.showHome();
+                        rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
+                        last_activity = activityTimeAfterScreen(timed_out);
+                    }
+                } else {
+                    rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
+                }
+            }
+
+            if (coordinator_.isWatering()) {
+                was_watering = true;
+                ui_.renderWatering(watering_.phase());
+                last_activity = HAL_GetTick();
+            } else {
+                if (was_watering) {
+                    was_watering = false;
+                    ui_.showHome();
+                } else {
+                    ui_.refreshHome();
+                }
+
+                if ((HAL_GetTick() - last_activity) > ui::UiController::kInactivityTimeoutMs) {
+                    if (coordinator_.enterSleep()) {
+                        ui_.sleep();
+                    }
+                }
+            }
+        } else {
+            const uint32_t flags = rtos::ThreadFlags<rtos::GuiFlag>::waitAny(
+                rtos::toMask(rtos::GuiFlag::Wakeup), osWaitForever);
+            if (flags != 0u) {
+                (void)coordinator_.wakeFromSleep();
+                ui_.wakeup();
+                last_activity = HAL_GetTick();
+                rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
+                osDelay(200u);
+            }
+        }
+    }
+}
+
+void App::runWateringTask() {
+    for (;;) {
+        const uint32_t flags = rtos::ThreadFlags<rtos::WateringFlag>::waitAny(
+            rtos::toMask(rtos::WateringFlag::Start), osWaitForever);
+
+        if (flags != 0u) {
+            if (coordinator_.isSleeping()) {
+                power_.sensorsPowerUp();
+                gui_flags_.set(rtos::GuiFlag::Wakeup);
+            }
+
+            coordinator_.beginWatering();
+            watering_.runProcedure();
+            coordinator_.endWatering();
+
+            rtos::ThreadFlags<rtos::WateringFlag>::clear(rtos::toMask(rtos::WateringFlag::Start));
+        }
+    }
+}
+
+void App::runBleTask() {
+    osDelay(500u);
+    for (;;) {
+        (void)rtos::ThreadFlags<rtos::BleFlag>::waitAny(
+            rtos::toMask(rtos::BleFlag::Send), kBleBroadcastMs);
+
+        if (coordinator_.isAwake() && !coordinator_.isWatering()) {
+            (void)sensors_.sampleBattery();
+            const domain::TelemetrySnapshot snap = telemetry_.snapshot();
+            (void)bthome_.sendTelemetry(snap);
+        }
+    }
+}
+
+void App::onButtonIrq(uint16_t gpio_pin) {
+    if (coordinator_.wakeFromSleep()) {
+        gui_flags_.set(rtos::GuiFlag::Wakeup);
+        return;
+    }
+
+    if (gpio_pin == BUTTON_C_Pin) {
+        gui_flags_.set(rtos::GuiFlag::Settings);
+    } else if (gpio_pin == BUTTON_B_Pin) {
+        gui_flags_.set(rtos::GuiFlag::Details);
+    } else if (gpio_pin == BUTTON_A_Pin) {
+        gui_flags_.set(rtos::GuiFlag::Data);
+    }
+}
+
+void App::onAdcWatchdogIrq() {
+    watering_flags_.set(rtos::WateringFlag::Start);
+}
+
+} // namespace app

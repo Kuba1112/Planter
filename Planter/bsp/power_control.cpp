@@ -1,0 +1,153 @@
+/**
+ * @file power_control.cpp
+ * @brief Implementation of @ref bsp::PowerControl.
+ */
+
+#include "power_control.hpp"
+#include "cmsis_os.h"
+
+namespace bsp {
+
+namespace {
+constexpr uint32_t kRtcSyncMaxIter = 0x1FFFFu;
+constexpr uint32_t kRtcDoubleReadMaxIter = 16u;
+} // namespace
+
+PowerControl::PowerControl(RTC_HandleTypeDef* hrtc,
+                           ADC_HandleTypeDef* hadc,
+                           GPIO_TypeDef* sensor_pwr_port,
+                           uint16_t sensor_pwr_pin)
+    : hrtc_(hrtc),
+      hadc_(hadc),
+      sensor_pwr_port_(sensor_pwr_port),
+      sensor_pwr_pin_(sensor_pwr_pin) {}
+
+void PowerControl::configureUnusedPins() {
+    HAL_DBGMCU_DisableDBGStopMode();
+
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+
+    GPIO_InitTypeDef gpio{};
+    gpio.Mode = GPIO_MODE_ANALOG;
+
+    gpio.Pin = GPIO_PIN_13 | GPIO_PIN_14 | GPIO_PIN_15;
+    HAL_GPIO_Init(GPIOC, &gpio);
+
+    gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_2;
+    HAL_GPIO_Init(GPIOD, &gpio);
+}
+
+void PowerControl::sensorsPowerUp() {
+    if (sensor_pwr_port_ != nullptr) {
+        HAL_GPIO_WritePin(sensor_pwr_port_, sensor_pwr_pin_, GPIO_PIN_SET);
+    }
+    osDelay(100u);
+
+    if (hadc_ != nullptr) {
+        (void)HAL_ADCEx_Calibration_Start(hadc_);
+        __HAL_ADC_CLEAR_FLAG(hadc_, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
+    }
+}
+
+void PowerControl::sensorsPowerDown() {
+    if (hadc_ != nullptr) {
+        (void)HAL_ADC_Stop(hadc_);
+        __HAL_ADC_CLEAR_FLAG(hadc_, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
+    }
+    if (sensor_pwr_port_ != nullptr) {
+        HAL_GPIO_WritePin(sensor_pwr_port_, sensor_pwr_pin_, GPIO_PIN_RESET);
+    }
+}
+
+uint32_t PowerControl::rtcCounter() const {
+    if ((hrtc_ == nullptr) || (hrtc_->Instance == nullptr)) {
+        return 0u;
+    }
+
+    hrtc_->Instance->CRL &= ~RTC_CRL_RSF;
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RSF) != 0u) {
+            break;
+        }
+    }
+
+    uint32_t high1 = 0u;
+    uint32_t low = 0u;
+    for (uint32_t i = 0u; i < kRtcDoubleReadMaxIter; ++i) {
+        high1 = hrtc_->Instance->CNTH;
+        low = hrtc_->Instance->CNTL;
+        const uint32_t high2 = hrtc_->Instance->CNTH;
+        if (high1 == high2) {
+            break;
+        }
+    }
+    return (high1 << 16u) | low;
+}
+
+void PowerControl::setRtcAlarmSeconds(uint32_t seconds_to_sleep) {
+    if ((hrtc_ == nullptr) || (hrtc_->Instance == nullptr)) {
+        return;
+    }
+
+    __HAL_RTC_ALARM_DISABLE_IT(hrtc_, RTC_IT_ALRA);
+
+    const uint32_t current = rtcCounter();
+    const uint32_t alarm_time = current + seconds_to_sleep;
+
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+    hrtc_->Instance->CRL |= RTC_CRL_CNF;
+    hrtc_->Instance->ALRH = (alarm_time >> 16u);
+    hrtc_->Instance->ALRL = (alarm_time & 0xFFFFu);
+    hrtc_->Instance->CRL &= ~RTC_CRL_CNF;
+
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+
+    __HAL_RTC_ALARM_CLEAR_FLAG(hrtc_, RTC_FLAG_ALRAF);
+    __HAL_RTC_EXTI_CLEAR_FLAG(RTC_EXTI_LINE_ALARM_EVENT);
+    HAL_NVIC_ClearPendingIRQ(RTC_Alarm_IRQn);
+
+    __HAL_RTC_ALARM_EXTI_ENABLE_IT();
+    __HAL_RTC_ALARM_EXTI_ENABLE_RISING_EDGE();
+    __HAL_RTC_ALARM_ENABLE_IT(hrtc_, RTC_IT_ALRA);
+}
+
+void PowerControl::enterStopMode(uint32_t seconds_to_sleep) {
+    setRtcAlarmSeconds(seconds_to_sleep);
+
+    HAL_SuspendTick();
+    SysTick->CTRL &= ~SysTick_CTRL_TICKINT_Msk;
+
+    __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
+    HAL_NVIC_ClearPendingIRQ(RTC_Alarm_IRQn);
+
+    HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON, PWR_STOPENTRY_WFI);
+
+    SysTick->CTRL |= SysTick_CTRL_TICKINT_Msk;
+    HAL_ResumeTick();
+}
+
+void PowerControl::handleRtcAlarmIrq() {
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((RTC->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+    RTC->CRL &= ~RTC_CRL_ALRF;
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((RTC->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+    __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
+}
+
+} // namespace bsp
