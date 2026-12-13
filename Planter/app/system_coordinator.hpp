@@ -1,6 +1,7 @@
 /**
  * @file system_coordinator.hpp
- * @brief Thread-safe and ISR-safe device operating mode coordinator (State Machine / Mediator).
+ * @brief Thread-safe and ISR-safe device operating mode coordinator (State Machine / Mediator)
+ *        with ISR button debounce and post-wakeup bounce guard.
  */
 
 #ifndef PLANTER_APP_SYSTEM_COORDINATOR_HPP_
@@ -23,6 +24,9 @@ enum class DeviceMode : uint8_t {
  */
 class SystemCoordinator {
 public:
+    static constexpr uint32_t kIrqDebounceMs = 80u;
+    static constexpr uint32_t kWakeupGuardMs = 250u;
+
     /** @return Current device operating mode. */
     DeviceMode mode() const {
         rtos::CriticalSection cs;
@@ -57,6 +61,47 @@ public:
         return false;
     }
 
+    /**
+     * @brief Filter an EXTI button interrupt with debounce and post-wakeup bounce suppression.
+     *
+     * Always wakes immediately from Sleeping (even though tick count was suspended in STOP),
+     * then suppresses menu-opening events for @ref kWakeupGuardMs to prevent switch bounce
+     * on the waking press from accidentally opening a submenu.
+     *
+     * @param now_ms          Current monotonic millisecond tick (e.g. HAL_GetTick()).
+     * @param woke_from_sleep Set to true if this edge transitioned Sleeping -> Awake.
+     * @return true if the button event should be acted upon, false if rejected as bounce.
+     */
+    bool acceptButtonIrq(uint32_t now_ms, bool& woke_from_sleep) {
+        rtos::CriticalSection cs;
+        if (mode_ == DeviceMode::Sleeping) {
+            mode_ = DeviceMode::Awake;
+            last_wakeup_ms_ = now_ms;
+            has_wakeup_guard_ = true;
+            last_button_irq_ms_ = now_ms;
+            has_button_irq_ = true;
+            woke_from_sleep = true;
+            return true;
+        }
+
+        woke_from_sleep = false;
+
+        if (has_wakeup_guard_) {
+            if ((now_ms - last_wakeup_ms_) < kWakeupGuardMs) {
+                return false;
+            }
+            has_wakeup_guard_ = false;
+        }
+
+        if (has_button_irq_ && ((now_ms - last_button_irq_ms_) < kIrqDebounceMs)) {
+            return false;
+        }
+
+        last_button_irq_ms_ = now_ms;
+        has_button_irq_ = true;
+        return true;
+    }
+
     /** @brief Transition from Awake to Sleeping (ignored if watering is active). */
     bool enterSleep() {
         rtos::CriticalSection cs;
@@ -81,6 +126,10 @@ public:
 
 private:
     volatile DeviceMode mode_{DeviceMode::Awake};
+    uint32_t last_button_irq_ms_{0u};
+    uint32_t last_wakeup_ms_{0u};
+    bool has_button_irq_{false};
+    bool has_wakeup_guard_{false};
 };
 
 } // namespace app

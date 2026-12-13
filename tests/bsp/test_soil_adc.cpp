@@ -2,7 +2,9 @@
 #include <gmock/gmock.h>
 
 #include "fakes/fff_hal.hpp"
+#include "fakes/rtos_host_inspect.hpp"
 #include "mocks/bsp_mocks.hpp"
+#include "mutex.hpp"
 #include "soil_adc.hpp"
 
 namespace {
@@ -13,11 +15,14 @@ class SoilAdcTest : public ::testing::Test {
 protected:
     void SetUp() override {
         test_fakes::resetHalFakes();
+        rtos::host_stats::reset();
+        ASSERT_TRUE(adc_mutex_.init());
         hadc_.Instance = &adc_regs_;
     }
 
     ADC_TypeDef adc_regs_{};
     ADC_HandleTypeDef hadc_{};
+    rtos::Mutex adc_mutex_{};
     ::testing::StrictMock<test_mocks::MockPowerControl> power_{};
 };
 
@@ -34,25 +39,29 @@ TEST_F(SoilAdcTest, ReadRawFilteredPowersSensorAveragesSixteenSamplesAndPowersDo
     }
     SET_RETURN_SEQ(HAL_ADC_GetValue, seq_vals, 16);
 
-    bsp::SoilAdc soil(&hadc_, power_);
+    bsp::SoilAdc soil(&hadc_, power_, adc_mutex_);
     EXPECT_EQ(soil.readRawFiltered(), 2100u);
     EXPECT_EQ(HAL_ADC_Start_fake.call_count, 16u);
     EXPECT_EQ(osDelay_fake.call_count, 1u);
     EXPECT_EQ(osDelay_fake.arg0_val, 35u);
+    EXPECT_EQ(rtos::host_stats::g_mutex_locks, 1u);
+    EXPECT_EQ(rtos::host_stats::g_mutex_unlocks, 1u);
 }
 
 TEST_F(SoilAdcTest, WatchdogThresholdReadsAndWritesHardwareRegisters) {
-    bsp::SoilAdc soil(&hadc_, power_);
+    bsp::SoilAdc soil(&hadc_, power_, adc_mutex_);
     adc_regs_.LTR = 123u;
 
     soil.setWatchdogThreshold(2750u);
     EXPECT_EQ(adc_regs_.HTR, 2750u);
     EXPECT_EQ(adc_regs_.LTR, 0u);
     EXPECT_EQ(soil.watchdogThreshold(), 2750u);
+    EXPECT_EQ(rtos::host_stats::g_mutex_locks, 2u);
+    EXPECT_EQ(rtos::host_stats::g_mutex_unlocks, 2u);
 }
 
 TEST_F(SoilAdcTest, NullHandleReturnsSafeDefaults) {
-    bsp::SoilAdc soil(nullptr, power_);
+    bsp::SoilAdc soil(nullptr, power_, adc_mutex_);
     EXPECT_EQ(soil.readRawFiltered(), 0u);
     EXPECT_EQ(soil.watchdogThreshold(), 4095u);
 }

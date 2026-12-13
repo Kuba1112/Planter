@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include "main.h"
+#include "mutex.hpp"
 #include "ports/i_power_control.hpp"
 #include "ports/i_soil_adc.hpp"
 
@@ -18,7 +19,9 @@ namespace bsp {
  */
 class SoilAdc final : public domain::ports::ISoilAdc {
 public:
-    SoilAdc(ADC_HandleTypeDef* hadc, domain::ports::IPowerControl& power);
+    SoilAdc(ADC_HandleTypeDef* hadc,
+            domain::ports::IPowerControl& power,
+            rtos::Mutex& adc_mutex);
 
     /**
      * @brief Power sensor, wait 35 ms settling, average 16 ADC samples, and power down.
@@ -35,6 +38,7 @@ public:
 private:
     ADC_HandleTypeDef* hadc_;
     domain::ports::IPowerControl& power_;
+    rtos::Mutex& adc_mutex_;
 };
 
 } // namespace bsp

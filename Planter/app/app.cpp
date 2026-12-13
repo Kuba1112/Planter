@@ -27,8 +27,8 @@ App::App(I2C_HandleTypeDef* hi2c,
          UART_HandleTypeDef* huart_ble)
     : i2c_bus_(hi2c, i2c_mutex_),
       power_(hrtc, hadc, SENSOR_POWER_GPIO_Port, SENSOR_POWER_Pin),
-      soil_adc_(hadc, power_),
-      battery_adc_(hadc),
+      soil_adc_(hadc, power_, adc_mutex_),
+      battery_adc_(hadc, adc_mutex_),
       pump_(htim_pump, TIM_CHANNEL_4),
       ble_uart_(huart_ble, hrtc, ble_tx_mutex_),
       settings_(flash_, settings_mutex_),
@@ -55,6 +55,7 @@ void App::initRtos(osThreadId_t gui_thread,
                    osThreadId_t watering_thread,
                    osThreadId_t ble_thread) {
     (void)i2c_mutex_.init();
+    (void)adc_mutex_.init();
     (void)settings_mutex_.init();
     (void)telemetry_mutex_.init();
     (void)stats_mutex_.init();
@@ -96,9 +97,10 @@ void App::runInitTask() {
     (void)tsl25911_proxy_configure(&tsl25911_proxy_, bus, &tsl_cfg);
     (void)tsl25911_adapter_init(&tsl25911_adapter_, &tsl25911_proxy_);
 
-    /* 3. Initialize BLE, power up sensors, sample initial battery, and start IWDG */
+    /* 3. Initialize BLE, calibrate ADC once (keeping soil rail off while idle), sample battery, start IWDG */
     bthome_.init();
     power_.sensorsPowerUp();
+    power_.sensorsPowerDown();
     (void)sensors_.sampleBattery();
     watering_.evaluateBatteryState(telemetry_.snapshot().battery_centi_v);
 
@@ -176,7 +178,7 @@ void App::runSensorsTask() {
                 osDelay(100u);
             } else {
                 watchdog_.kickForSleepBoundary();
-                power_.enterStopMode(kSleepCycleS);
+                (void)power_.enterStopMode(kSleepCycleS, &App::shouldEnterStop, this);
                 watchdog_.kickForSleepBoundary();
             }
         }
@@ -188,6 +190,11 @@ uint32_t App::activityTimeAfterScreen(bool timed_out) {
         return HAL_GetTick() - ui::UiController::kInactivityTimeoutMs - 1u;
     }
     return HAL_GetTick();
+}
+
+bool App::shouldEnterStop(void* ctx) {
+    const auto* self = static_cast<const App*>(ctx);
+    return (self != nullptr) && self->coordinator_.isSleeping();
 }
 
 void App::runGuiTask() {
@@ -306,7 +313,11 @@ void App::runBleTask() {
 }
 
 void App::onButtonIrq(uint16_t gpio_pin) {
-    if (coordinator_.wakeFromSleep()) {
+    bool woke_from_sleep = false;
+    if (!coordinator_.acceptButtonIrq(HAL_GetTick(), woke_from_sleep)) {
+        return;
+    }
+    if (woke_from_sleep) {
         gui_flags_.set(rtos::GuiFlag::Wakeup);
         return;
     }

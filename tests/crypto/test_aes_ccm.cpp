@@ -117,8 +117,9 @@ TEST(AesCcmTest, BthomeV2OfficialSpecificationVector) {
     const std::array<uint8_t, 6> plaintext = {0x02u, 0xCAu, 0x09u, 0x03u, 0xBFu, 0x13u};
     std::array<uint8_t, 6> buf = plaintext;
     uint8_t mic[4]{};
+    struct AES_CCM_ctx ccm_ctx {};
 
-    AES_CCM_Encrypt(key, nonce, buf.data(), buf.size(), mic);
+    AES_CCM_Encrypt(&ccm_ctx, key, nonce, buf.data(), buf.size(), mic);
 
     // Must not leave plaintext unmodified
     EXPECT_NE(buf, plaintext);
@@ -148,7 +149,8 @@ TEST(AesCcmTest, MultiBlockPayloadRoundTripAndTamperDetection) {
 
     std::vector<uint8_t> ciphertext = plaintext;
     uint8_t mic[4]{};
-    AES_CCM_Encrypt(key, nonce, ciphertext.data(), ciphertext.size(), mic);
+    struct AES_CCM_ctx ccm_ctx {};
+    AES_CCM_Encrypt(&ccm_ctx, key, nonce, ciphertext.data(), ciphertext.size(), mic);
 
     std::vector<uint8_t> decrypted;
     ASSERT_TRUE(referenceCcmDecryptAndVerify(key, nonce, ciphertext.data(), ciphertext.size(), mic, decrypted));
@@ -173,12 +175,38 @@ TEST(AesCcmTest, DifferentNonceProducesDifferentCiphertextAndMic) {
     std::array<uint8_t, 11> p2 = p1;
     std::array<uint8_t, 4> mic1{};
     std::array<uint8_t, 4> mic2{};
+    struct AES_CCM_ctx ctx1 {};
+    struct AES_CCM_ctx ctx2 {};
 
-    AES_CCM_Encrypt(key, nonce1, p1.data(), p1.size(), mic1.data());
-    AES_CCM_Encrypt(key, nonce2, p2.data(), p2.size(), mic2.data());
+    AES_CCM_Encrypt(&ctx1, key, nonce1, p1.data(), p1.size(), mic1.data());
+    AES_CCM_Encrypt(&ctx2, key, nonce2, p2.data(), p2.size(), mic2.data());
 
     EXPECT_NE(p1, p2);
     EXPECT_NE(mic1, mic2);
+}
+
+TEST(AesCcmTest, IndependentContextsAreReentrantAndDeterministic) {
+    const uint8_t key_a[16] = {0xAAu, 0xBBu, 0xCCu};
+    const uint8_t key_b[16] = {0x11u, 0x22u, 0x33u};
+    const uint8_t nonce_a[13] = {1u, 2u, 3u, 4u, 5u, 6u, 0xD2u, 0xFCu, 0x41u, 10u, 0u, 0u, 0u};
+    const uint8_t nonce_b[13] = {7u, 8u, 9u, 10u, 11u, 12u, 0xD2u, 0xFCu, 0x41u, 20u, 0u, 0u, 0u};
+
+    const std::array<uint8_t, 8> orig = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+    auto buf_a1 = orig;
+    auto buf_a2 = orig;
+    auto buf_b = orig;
+    std::array<uint8_t, 4> mic_a1{}, mic_a2{}, mic_b{};
+
+    struct AES_CCM_ctx ctx_a {};
+    struct AES_CCM_ctx ctx_b {};
+
+    AES_CCM_Encrypt(&ctx_a, key_a, nonce_a, buf_a1.data(), buf_a1.size(), mic_a1.data());
+    AES_CCM_Encrypt(&ctx_b, key_b, nonce_b, buf_b.data(), buf_b.size(), mic_b.data());
+    AES_CCM_Encrypt(&ctx_a, key_a, nonce_a, buf_a2.data(), buf_a2.size(), mic_a2.data());
+
+    EXPECT_EQ(buf_a1, buf_a2);
+    EXPECT_EQ(mic_a1, mic_a2);
+    EXPECT_NE(buf_a1, buf_b);
 }
 
 } // namespace

@@ -48,7 +48,7 @@ public:
 private:
     void setUartEnabled(bool enable);
     void wakeupModule();
-    void waitForTxComplete(uint32_t timeout_ms);
+    bool waitForTxComplete(uint32_t timeout_ms);
 
     UART_HandleTypeDef* huart_;
     RTC_HandleTypeDef* hrtc_;

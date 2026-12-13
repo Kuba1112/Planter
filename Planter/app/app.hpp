@@ -85,9 +85,11 @@ public:
 
 private:
     static uint32_t activityTimeAfterScreen(bool timed_out);
+    static bool shouldEnterStop(void* ctx);
 
     /* RTOS synchronization primitives */
     rtos::Mutex i2c_mutex_{};
+    rtos::Mutex adc_mutex_{};
     rtos::Mutex settings_mutex_{};
     rtos::Mutex telemetry_mutex_{};
     rtos::Mutex stats_mutex_{};

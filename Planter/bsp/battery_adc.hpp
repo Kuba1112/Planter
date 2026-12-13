@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include "main.h"
+#include "mutex.hpp"
 #include "ports/i_battery_adc.hpp"
 
 namespace bsp {
@@ -17,7 +18,7 @@ namespace bsp {
  */
 class BatteryAdc final : public domain::ports::IBatteryAdc {
 public:
-    explicit BatteryAdc(ADC_HandleTypeDef* hadc);
+    BatteryAdc(ADC_HandleTypeDef* hadc, rtos::Mutex& adc_mutex);
 
     /**
      * @brief Measure battery voltage in centivolts (e.g. 397 = 3.97 V).
@@ -41,6 +42,7 @@ private:
     uint16_t sampleChannelAverage(uint32_t channel, uint8_t samples);
 
     ADC_HandleTypeDef* hadc_;
+    rtos::Mutex& adc_mutex_;
 };
 
 } // namespace bsp

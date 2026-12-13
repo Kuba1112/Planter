@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "fakes/fff_hal.hpp"
+#include "fakes/rtos_host_inspect.hpp"
 #include "flash_storage.hpp"
 
 namespace {
@@ -45,6 +46,7 @@ class FlashStorageTest : public ::testing::Test {
 protected:
     void SetUp() override {
         test_fakes::resetHalFakes();
+        rtos::host_stats::reset();
         g_fake_flash_page.fill(0xFFu);
         HAL_FLASHEx_Erase_fake.custom_fake = eraseRamPage;
         HAL_FLASH_Program_fake.custom_fake = programRamPage;
@@ -70,6 +72,8 @@ TEST_F(FlashStorageTest, SaveThenLoadRoundTripsAllFieldsAndLocksFlash) {
     in.ble_counter_epoch = 42000u;
 
     ASSERT_TRUE(storage_.save(in));
+    EXPECT_EQ(rtos::host_stats::g_scheduler_locks, 1u);
+    EXPECT_EQ(rtos::host_stats::g_critical_enters, 0u); // Must NOT disable IRQs during erase
     EXPECT_EQ(HAL_FLASH_Unlock_fake.call_count, 1u);
     EXPECT_EQ(HAL_FLASHEx_Erase_fake.call_count, 1u);
     EXPECT_EQ(HAL_FLASH_Program_fake.call_count, 7u);

@@ -65,17 +65,19 @@ void BleUart::wakeupModule() {
     osDelay(kNrfBootWaitMs);
 }
 
-void BleUart::waitForTxComplete(uint32_t timeout_ms) {
+bool BleUart::waitForTxComplete(uint32_t timeout_ms) {
     if (huart_ == nullptr) {
-        return;
+        return false;
     }
     const uint32_t start = HAL_GetTick();
     while ((huart_->gState != HAL_UART_STATE_READY) ||
            (__HAL_UART_GET_FLAG(huart_, UART_FLAG_TC) == RESET)) {
         if ((HAL_GetTick() - start) >= timeout_ms) {
-            break;
+            return false;
         }
+        osDelay(1u);
     }
+    return true;
 }
 
 bool BleUart::transmitFrame(const uint8_t* frame, size_t len) {
@@ -88,18 +90,18 @@ bool BleUart::transmitFrame(const uint8_t* frame, size_t len) {
         return false;
     }
 
-    waitForTxComplete(kTxCompleteTimeoutMs);
+    (void)waitForTxComplete(kTxCompleteTimeoutMs);
     std::memcpy(dma_buf_, frame, len);
 
     setUartEnabled(true);
     wakeupModule();
 
     const HAL_StatusTypeDef rc = HAL_UART_Transmit_DMA(huart_, dma_buf_, static_cast<uint16_t>(len));
-    waitForTxComplete(kTxCompleteTimeoutMs);
+    const bool completed = (rc == HAL_OK) && waitForTxComplete(kTxCompleteTimeoutMs);
     osDelay(kPostTxSettleMs);
     setUartEnabled(false);
 
-    return rc == HAL_OK;
+    return completed;
 }
 
 } // namespace bsp

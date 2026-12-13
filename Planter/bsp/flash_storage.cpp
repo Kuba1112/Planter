@@ -52,7 +52,8 @@ uint32_t FlashStorage::readBleEpoch() const {
 }
 
 bool FlashStorage::save(const PersistedRecord& rec) const {
-    rtos::CriticalSection cs;
+    /* Suspend RTOS task switching without disabling IRQs so HAL_GetTick() timeouts stay active. */
+    rtos::SchedulerLock lock;
 
     if (HAL_FLASH_Unlock() != HAL_OK) {
         return false;

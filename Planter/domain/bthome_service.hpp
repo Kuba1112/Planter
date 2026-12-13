@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include "aes_ccm.h"
 #include "mutex.hpp"
 #include "ports/i_ble_transport.hpp"
 #include "settings.hpp"
@@ -42,7 +43,7 @@ public:
     bool sendTelemetry(const TelemetrySnapshot& snap);
 
 private:
-    uint32_t nextCounter();
+    uint32_t nextCounterLocked();
     static uint8_t crc8(const uint8_t* data, size_t len);
 
     ports::IBleTransport& uart_;
@@ -50,6 +51,7 @@ private:
     rtos::Mutex& counter_mutex_;
     std::array<uint8_t, 16> bindkey_;
     std::array<uint8_t, 6> device_mac_;
+    struct AES_CCM_ctx ccm_ctx_{};
     uint32_t counter_{0u};
     uint32_t flash_epoch_{0u};
 };

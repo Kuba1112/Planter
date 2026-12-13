@@ -30,7 +30,8 @@ constexpr uint8_t kBatterySamples = 32u;
 constexpr uint32_t kAdcPollTimeoutMs = 10u;
 } // namespace
 
-BatteryAdc::BatteryAdc(ADC_HandleTypeDef* hadc) : hadc_(hadc) {}
+BatteryAdc::BatteryAdc(ADC_HandleTypeDef* hadc, rtos::Mutex& adc_mutex)
+    : hadc_(hadc), adc_mutex_(adc_mutex) {}
 
 uint16_t BatteryAdc::sampleChannelAverage(uint32_t channel, uint8_t samples) {
     if (hadc_ == nullptr) {
@@ -62,6 +63,11 @@ uint16_t BatteryAdc::sampleChannelAverage(uint32_t channel, uint8_t samples) {
 
 uint16_t BatteryAdc::readVoltageCentiV() {
     if (hadc_ == nullptr) {
+        return 0u;
+    }
+
+    rtos::LockGuard lock(adc_mutex_);
+    if (!lock.isLocked()) {
         return 0u;
     }
 

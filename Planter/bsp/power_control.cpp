@@ -5,6 +5,7 @@
 
 #include "power_control.hpp"
 #include "cmsis_os.h"
+#include "mutex.hpp"
 
 namespace bsp {
 
@@ -38,7 +39,27 @@ void PowerControl::configureUnusedPins() {
     HAL_GPIO_Init(GPIOD, &gpio);
 }
 
+uint8_t PowerControl::sensorPowerRefCount() const {
+    rtos::CriticalSection cs;
+    return sensor_power_refcount_;
+}
+
 void PowerControl::sensorsPowerUp() {
+    bool should_power_on = false;
+    {
+        rtos::CriticalSection cs;
+        if (sensor_power_refcount_ == 0u) {
+            should_power_on = true;
+        }
+        if (sensor_power_refcount_ < 0xFFu) {
+            sensor_power_refcount_ = static_cast<uint8_t>(sensor_power_refcount_ + 1u);
+        }
+    }
+
+    if (!should_power_on) {
+        return;
+    }
+
     if (sensor_pwr_port_ != nullptr) {
         HAL_GPIO_WritePin(sensor_pwr_port_, sensor_pwr_pin_, GPIO_PIN_SET);
     }
@@ -51,6 +72,24 @@ void PowerControl::sensorsPowerUp() {
 }
 
 void PowerControl::sensorsPowerDown() {
+    bool should_power_off = false;
+    {
+        rtos::CriticalSection cs;
+        if (sensor_power_refcount_ > 0u) {
+            sensor_power_refcount_ = static_cast<uint8_t>(sensor_power_refcount_ - 1u);
+            if (sensor_power_refcount_ == 0u) {
+                should_power_off = true;
+            }
+        } else {
+            /* Already 0: still ensure hardware pin is safely OFF on explicit calls */
+            should_power_off = true;
+        }
+    }
+
+    if (!should_power_off) {
+        return;
+    }
+
     if (hadc_ != nullptr) {
         (void)HAL_ADC_Stop(hadc_);
         __HAL_ADC_CLEAR_FLAG(hadc_, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
@@ -85,12 +124,30 @@ uint32_t PowerControl::rtcCounter() const {
     return (high1 << 16u) | low;
 }
 
+void PowerControl::clearRtcAlarmFlagSync() {
+    if ((hrtc_ == nullptr) || (hrtc_->Instance == nullptr)) {
+        return;
+    }
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+    hrtc_->Instance->CRL &= ~RTC_CRL_ALRF;
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+}
+
 void PowerControl::setRtcAlarmSeconds(uint32_t seconds_to_sleep) {
     if ((hrtc_ == nullptr) || (hrtc_->Instance == nullptr)) {
         return;
     }
 
     __HAL_RTC_ALARM_DISABLE_IT(hrtc_, RTC_IT_ALRA);
+    clearRtcAlarmFlagSync();
 
     const uint32_t current = rtcCounter();
     const uint32_t alarm_time = current + seconds_to_sleep;
@@ -120,32 +177,41 @@ void PowerControl::setRtcAlarmSeconds(uint32_t seconds_to_sleep) {
     __HAL_RTC_ALARM_ENABLE_IT(hrtc_, RTC_IT_ALRA);
 }
 
-void PowerControl::enterStopMode(uint32_t seconds_to_sleep) {
+bool PowerControl::enterStopMode(uint32_t seconds_to_sleep,
+                                 ShouldSleepFn should_sleep,
+                                 void* ctx) {
     setRtcAlarmSeconds(seconds_to_sleep);
 
-    HAL_SuspendTick();
-    SysTick->CTRL &= ~SysTick_CTRL_TICKINT_Msk;
+    /* Atomically verify sleep predicate before WFI so a concurrent button EXTI
+     * wakeup can never be lost for the full 15 s sleep cycle. */
+    bool entered = false;
+    {
+        rtos::CriticalSection cs;
+        if ((should_sleep == nullptr) || should_sleep(ctx)) {
+            HAL_SuspendTick();
+            SysTick->CTRL &= ~SysTick_CTRL_TICKINT_Msk;
 
-    __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
-    HAL_NVIC_ClearPendingIRQ(RTC_Alarm_IRQn);
+            __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
+            HAL_NVIC_ClearPendingIRQ(RTC_Alarm_IRQn);
 
-    HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON, PWR_STOPENTRY_WFI);
+            HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON, PWR_STOPENTRY_WFI);
 
-    SysTick->CTRL |= SysTick_CTRL_TICKINT_Msk;
-    HAL_ResumeTick();
+            SysTick->CTRL |= SysTick_CTRL_TICKINT_Msk;
+            HAL_ResumeTick();
+            entered = true;
+        }
+    }
+
+    if (entered) {
+        clearRtcAlarmFlagSync();
+    }
+    return entered;
 }
 
 void PowerControl::handleRtcAlarmIrq() {
-    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
-        if ((RTC->CRL & RTC_CRL_RTOFF) != 0u) {
-            break;
-        }
-    }
-    RTC->CRL &= ~RTC_CRL_ALRF;
-    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
-        if ((RTC->CRL & RTC_CRL_RTOFF) != 0u) {
-            break;
-        }
+    /* Non-blocking ISR: never spin-wait on RTOFF inside an interrupt. */
+    if ((RTC->CRL & RTC_CRL_RTOFF) != 0u) {
+        RTC->CRL &= ~RTC_CRL_ALRF;
     }
     __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
 }

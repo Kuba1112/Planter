@@ -56,4 +56,33 @@ TEST(SystemCoordinatorTest, WateringBlocksSleepAndReturnsToAwake) {
     EXPECT_EQ(coord.mode(), app::DeviceMode::Awake);
 }
 
+TEST(SystemCoordinatorTest, ButtonIrqDebouncesBounceAndGuardsPostWakeupMenuOpens) {
+    app::SystemCoordinator coord;
+    bool woke = false;
+
+    // First click while awake accepted
+    EXPECT_TRUE(coord.acceptButtonIrq(1000u, woke));
+    EXPECT_FALSE(woke);
+
+    // Contact bounce 30 ms later (< 80 ms) rejected
+    EXPECT_FALSE(coord.acceptButtonIrq(1030u, woke));
+
+    // Distinct press 100 ms later (>= 80 ms) accepted
+    EXPECT_TRUE(coord.acceptButtonIrq(1100u, woke));
+
+    // Enter sleep; immediate wakeup edge must ALWAYS succeed even if tick didn't advance in STOP
+    ASSERT_TRUE(coord.enterSleep());
+    EXPECT_TRUE(coord.acceptButtonIrq(1105u, woke));
+    EXPECT_TRUE(woke);
+    EXPECT_TRUE(coord.isAwake());
+
+    // Bounce / release edge 120 ms after wakeup (< 250 ms guard) rejected so menu does not open
+    EXPECT_FALSE(coord.acceptButtonIrq(1225u, woke));
+    EXPECT_FALSE(woke);
+
+    // Intentional press 300 ms after wakeup (>= 250 ms guard) accepted
+    EXPECT_TRUE(coord.acceptButtonIrq(1405u, woke));
+    EXPECT_FALSE(woke);
+}
+
 } // namespace

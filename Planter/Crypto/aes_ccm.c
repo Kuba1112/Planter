@@ -1,79 +1,76 @@
 #include "aes_ccm.h"
-#include "aes.h"
 #include <string.h>
 
-// Static structures to prevent massive FreeRTOS task stack consumption
-static struct AES_ctx s_aes_ctx;
-static uint8_t s_b0[AES_BLOCKLEN];
-static uint8_t s_x[AES_BLOCKLEN];
-static uint8_t s_a0[AES_BLOCKLEN];
-static uint8_t s_s0[AES_BLOCKLEN];
-static uint8_t s_ai[AES_BLOCKLEN];
-static uint8_t s_si[AES_BLOCKLEN];
-static uint8_t s_block[AES_BLOCKLEN];
+void AES_CCM_Encrypt(struct AES_CCM_ctx *ctx,
+                     const uint8_t *key,
+                     const uint8_t *nonce,
+                     uint8_t *payload,
+                     size_t len,
+                     uint8_t *mic_out) {
+    if ((ctx == NULL) || (key == NULL) || (nonce == NULL) || (mic_out == NULL) ||
+        ((len > 0u) && (payload == NULL))) {
+        return;
+    }
 
-void AES_CCM_Encrypt(const uint8_t *key, const uint8_t *nonce, uint8_t *payload, size_t len, uint8_t *mic_out) {
-    AES_init_ctx(&s_aes_ctx, key);
+    AES_init_ctx(&ctx->aes, key);
 
-    // -------------------------------------------------------------------------------------------------
-    // Step 1: Compute CBC-MAC (Authentication Tag)
-    // -------------------------------------------------------------------------------------------------
-    // B0 Flags: Adata=0, (M-2)/2 = (4-2)/2 = 1 (bits 5..3: 0x08), L-1 = 2-1 = 1 (bits 2..0: 0x01) -> 0x09
-    s_b0[0] = 0x09;
-    memcpy(&s_b0[1], nonce, BTHOME_NONCE_LEN);
-    s_b0[14] = (uint8_t)((len >> 8) & 0xFF);
-    s_b0[15] = (uint8_t)(len & 0xFF);
+    /* -------------------------------------------------------------------------
+     * Step 1: Compute CBC-MAC (Authentication Tag)
+     * B0 Flags: Adata=0, (M-2)/2 = (4-2)/2 = 1 (0x08), L-1 = 2-1 = 1 (0x01) -> 0x09
+     * ------------------------------------------------------------------------- */
+    ctx->b0[0] = 0x09u;
+    memcpy(&ctx->b0[1], nonce, BTHOME_NONCE_LEN);
+    ctx->b0[14] = (uint8_t)((len >> 8u) & 0xFFu);
+    ctx->b0[15] = (uint8_t)(len & 0xFFu);
 
-    memcpy(s_x, s_b0, AES_BLOCKLEN);
-    AES_ECB_encrypt(&s_aes_ctx, s_x);
+    memcpy(ctx->x, ctx->b0, AES_BLOCKLEN);
+    AES_ECB_encrypt(&ctx->aes, ctx->x);
 
-    // Process payload blocks through CBC-MAC
-    size_t offset = 0;
+    size_t offset = 0u;
     while (offset < len) {
-        memset(s_block, 0, AES_BLOCKLEN);
-        size_t chunk = (len - offset >= AES_BLOCKLEN) ? AES_BLOCKLEN : (len - offset);
-        memcpy(s_block, &payload[offset], chunk);
+        memset(ctx->block, 0, AES_BLOCKLEN);
+        const size_t chunk = (len - offset >= AES_BLOCKLEN) ? AES_BLOCKLEN : (len - offset);
+        memcpy(ctx->block, &payload[offset], chunk);
 
-        for (size_t i = 0; i < AES_BLOCKLEN; i++) {
-            s_x[i] ^= s_block[i];
+        for (size_t i = 0u; i < AES_BLOCKLEN; i++) {
+            ctx->x[i] ^= ctx->block[i];
         }
-        AES_ECB_encrypt(&s_aes_ctx, s_x);
+        AES_ECB_encrypt(&ctx->aes, ctx->x);
         offset += AES_BLOCKLEN;
     }
 
-    // -------------------------------------------------------------------------------------------------
-    // Step 2: Generate S0 (Keystream block 0 for tag masking) and compute MIC
-    // -------------------------------------------------------------------------------------------------
-    s_a0[0] = 0x01; // Flags: L-1 = 1 (bits 2..0: 0x01)
-    memcpy(&s_a0[1], nonce, BTHOME_NONCE_LEN);
-    s_a0[14] = 0x00;
-    s_a0[15] = 0x00; // Counter = 0
+    /* -------------------------------------------------------------------------
+     * Step 2: Generate S0 (Counter = 0) and compute 4-byte MIC
+     * ------------------------------------------------------------------------- */
+    ctx->a0[0] = 0x01u; /* L-1 = 1 */
+    memcpy(&ctx->a0[1], nonce, BTHOME_NONCE_LEN);
+    ctx->a0[14] = 0x00u;
+    ctx->a0[15] = 0x00u;
 
-    memcpy(s_s0, s_a0, AES_BLOCKLEN);
-    AES_ECB_encrypt(&s_aes_ctx, s_s0);
+    memcpy(ctx->s0, ctx->a0, AES_BLOCKLEN);
+    AES_ECB_encrypt(&ctx->aes, ctx->s0);
 
-    // MIC is first 4 bytes of X XOR S0
-    for (size_t i = 0; i < BTHOME_MIC_LEN; i++) {
-        mic_out[i] = s_x[i] ^ s_s0[i];
+    for (size_t i = 0u; i < BTHOME_MIC_LEN; i++) {
+        mic_out[i] = (uint8_t)(ctx->x[i] ^ ctx->s0[i]);
     }
 
-    // -------------------------------------------------------------------------------------------------
-    // Step 3: Encrypt payload in-place using CTR mode (Counter starting at 1)
-    // -------------------------------------------------------------------------------------------------
-    offset = 0;
-    uint16_t ctr = 1;
+    /* -------------------------------------------------------------------------
+     * Step 3: Encrypt payload in-place using CTR mode (Counter starting at 1)
+     * ------------------------------------------------------------------------- */
+    offset = 0u;
+    uint16_t ctr = 1u;
     while (offset < len) {
-        s_ai[0] = 0x01;
-        memcpy(&s_ai[1], nonce, BTHOME_NONCE_LEN);
-        s_ai[14] = (uint8_t)((ctr >> 8) & 0xFF);
-        s_ai[15] = (uint8_t)(ctr & 0xFF);
+        ctx->ai[0] = 0x01u;
+        memcpy(&ctx->ai[1], nonce, BTHOME_NONCE_LEN);
+        ctx->ai[14] = (uint8_t)((ctr >> 8u) & 0xFFu);
+        ctx->ai[15] = (uint8_t)(ctr & 0xFFu);
 
-        memcpy(s_si, s_ai, AES_BLOCKLEN);
-        AES_ECB_encrypt(&s_aes_ctx, s_si);
+        memcpy(ctx->si, ctx->ai, AES_BLOCKLEN);
+        AES_ECB_encrypt(&ctx->aes, ctx->si);
 
-        size_t chunk = (len - offset >= AES_BLOCKLEN) ? AES_BLOCKLEN : (len - offset);
-        for (size_t i = 0; i < chunk; i++) {
-            payload[offset + i] ^= s_si[i];
+        const size_t chunk = (len - offset >= AES_BLOCKLEN) ? AES_BLOCKLEN : (len - offset);
+        for (size_t i = 0u; i < chunk; i++) {
+            payload[offset + i] ^= ctx->si[i];
         }
 
         ctr++;

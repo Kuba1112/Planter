@@ -60,8 +60,7 @@ void BthomeService::init() {
     }
 }
 
-uint32_t BthomeService::nextCounter() {
-    rtos::LockGuard lock(counter_mutex_);
+uint32_t BthomeService::nextCounterLocked() {
     ++counter_;
     uart_.writeBackupCounter(counter_);
 
@@ -73,7 +72,15 @@ uint32_t BthomeService::nextCounter() {
 }
 
 bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
-    const uint32_t counter = nextCounter();
+    /* Hold counter_mutex_ across counter increment, encryption, and UART send so
+     * concurrent callers (SensorsTask / BLETask) cannot corrupt ccm_ctx_ or emit
+     * BTHome packets with out-of-order counters (rejected by HA as replay attacks). */
+    rtos::LockGuard lock(counter_mutex_);
+    if (!lock.isLocked()) {
+        return false;
+    }
+
+    const uint32_t counter = nextCounterLocked();
 
     /* 1. Build 13-byte BTHome v2 Nonce */
     uint8_t nonce[BTHOME_NONCE_LEN]{};
@@ -107,9 +114,9 @@ bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
     payload[raw_len++] = static_cast<uint8_t>(soil_hum_x100 & 0xFFu);
     payload[raw_len++] = static_cast<uint8_t>((soil_hum_x100 >> 8u) & 0xFFu);
 
-    /* 3. Encrypt payload in-place with AES-128-CCM */
+    /* 3. Encrypt payload in-place with reentrant AES-128-CCM */
     uint8_t mic[BTHOME_MIC_LEN]{};
-    AES_CCM_Encrypt(bindkey_.data(), nonce, payload, raw_len, mic);
+    AES_CCM_Encrypt(&ccm_ctx_, bindkey_.data(), nonce, payload, raw_len, mic);
 
     /* 4. Assemble BTHome advertisement payload */
     uint8_t adv[32]{};

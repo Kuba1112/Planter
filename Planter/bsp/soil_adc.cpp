@@ -14,11 +14,18 @@ constexpr uint32_t kSoilSettleMs = 35u;
 constexpr uint32_t kAdcPollTimeoutMs = 10u;
 } // namespace
 
-SoilAdc::SoilAdc(ADC_HandleTypeDef* hadc, domain::ports::IPowerControl& power)
-    : hadc_(hadc), power_(power) {}
+SoilAdc::SoilAdc(ADC_HandleTypeDef* hadc,
+                 domain::ports::IPowerControl& power,
+                 rtos::Mutex& adc_mutex)
+    : hadc_(hadc), power_(power), adc_mutex_(adc_mutex) {}
 
 uint16_t SoilAdc::readRawFiltered() {
     if (hadc_ == nullptr) {
+        return 0u;
+    }
+
+    rtos::LockGuard lock(adc_mutex_);
+    if (!lock.isLocked()) {
         return 0u;
     }
 
@@ -46,6 +53,7 @@ uint16_t SoilAdc::readRawFiltered() {
 }
 
 void SoilAdc::setWatchdogThreshold(uint16_t htr) {
+    rtos::LockGuard lock(adc_mutex_);
     if ((hadc_ != nullptr) && (hadc_->Instance != nullptr)) {
         hadc_->Instance->HTR = htr;
         hadc_->Instance->LTR = 0u;
@@ -53,6 +61,7 @@ void SoilAdc::setWatchdogThreshold(uint16_t htr) {
 }
 
 uint16_t SoilAdc::watchdogThreshold() const {
+    rtos::LockGuard lock(adc_mutex_);
     if ((hadc_ != nullptr) && (hadc_->Instance != nullptr)) {
         return static_cast<uint16_t>(hadc_->Instance->HTR);
     }

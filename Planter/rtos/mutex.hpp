@@ -86,6 +86,24 @@ private:
     uint32_t primask_{0u};
 };
 
+/**
+ * @brief RAII scheduler suspension guard (prevents task preemption while keeping ISRs active).
+ *
+ * Ideal for multi-millisecond operations like internal Flash erase/program where HAL_GetTick()
+ * must keep advancing while other RTOS tasks must not preempt.
+ */
+class SchedulerLock {
+public:
+    SchedulerLock();
+    ~SchedulerLock();
+
+    SchedulerLock(const SchedulerLock&) = delete;
+    SchedulerLock& operator=(const SchedulerLock&) = delete;
+
+private:
+    bool suspended_{false};
+};
+
 } // namespace rtos
 
 #endif /* PLANTER_RTOS_MUTEX_HPP_ */

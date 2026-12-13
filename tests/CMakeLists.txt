@@ -101,11 +101,13 @@ add_executable(planter_bsp_tests
     bsp/test_stm32_i2c_bus.cpp
     bsp/test_pump_actuator.cpp
     bsp/test_flash_storage.cpp
+    bsp/test_power_control.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/battery_adc.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/soil_adc.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/stm32_i2c_bus.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/pump_actuator.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/flash_storage.cpp
+    ${CMAKE_SOURCE_DIR}/Planter/bsp/power_control.cpp
 )
 
 target_include_directories(planter_bsp_tests PRIVATE
