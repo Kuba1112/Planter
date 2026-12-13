@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 DEFINE_FAKE_VALUE_FUNC(driver_status_t, fake_i2c_write,
                        struct i2c_bus*, uint8_t, const uint8_t*, size_t);

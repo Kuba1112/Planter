@@ -1,6 +1,7 @@
 #ifndef PLANTER_TESTS_STUBS_STM32F1XX_HAL_H_
 #define PLANTER_TESTS_STUBS_STM32F1XX_HAL_H_
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus

@@ -21,9 +21,9 @@ using PersistedRecord = domain::ports::PersistedRecord;
  */
 class FlashStorage final : public domain::ports::IFlashStorage {
 public:
-    static constexpr uintptr_t kDefaultPageAddr = 0x0800FC00u;
+    static constexpr std::uintptr_t kDefaultPageAddr = 0x0800FC00u;
 
-    explicit FlashStorage(uintptr_t page_addr = kDefaultPageAddr)
+    explicit FlashStorage(std::uintptr_t page_addr = kDefaultPageAddr)
         : page_addr_(page_addr) {}
 
     /**
@@ -46,7 +46,7 @@ public:
     uint32_t readBleEpoch() const override;
 
 private:
-    uintptr_t page_addr_;
+    std::uintptr_t page_addr_;
 };
 
 } // namespace bsp

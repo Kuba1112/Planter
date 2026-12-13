@@ -10,19 +10,19 @@
 namespace bsp {
 
 namespace {
-constexpr uintptr_t kOffCalibMin    = 0x00u;
-constexpr uintptr_t kOffCalibMax    = 0x02u;
-constexpr uintptr_t kOffWaterPoint  = 0x04u;
-constexpr uintptr_t kOffWaterTime   = 0x06u;
-constexpr uintptr_t kOffPlantIdx    = 0x08u;
-constexpr uintptr_t kOffLastWater   = 0x0Cu; /* 4-byte aligned */
-constexpr uintptr_t kOffBleCounter  = 0x10u; /* 4-byte aligned */
+constexpr std::uintptr_t kOffCalibMin    = 0x00u;
+constexpr std::uintptr_t kOffCalibMax    = 0x02u;
+constexpr std::uintptr_t kOffWaterPoint  = 0x04u;
+constexpr std::uintptr_t kOffWaterTime   = 0x06u;
+constexpr std::uintptr_t kOffPlantIdx    = 0x08u;
+constexpr std::uintptr_t kOffLastWater   = 0x0Cu; /* 4-byte aligned */
+constexpr std::uintptr_t kOffBleCounter  = 0x10u; /* 4-byte aligned */
 
-inline uint16_t readHalfWord(uintptr_t addr) {
+inline uint16_t readHalfWord(std::uintptr_t addr) {
     return *reinterpret_cast<volatile const uint16_t*>(addr);
 }
 
-inline uint32_t readWord(uintptr_t addr) {
+inline uint32_t readWord(std::uintptr_t addr) {
     return *reinterpret_cast<volatile const uint32_t*>(addr);
 }
 } // namespace

@@ -29,7 +29,7 @@ jobs:
 
       - name: Generate coverage summary
         run: |
-          gcovr --root . \
+          gcovr --root . build/HostTestsSanitized \
             --filter 'PlanterDrivers/.*' \
             --filter 'Planter/Crypto/.*' \
             --filter 'Planter/domain/.*' \
@@ -50,7 +50,7 @@ jobs:
       - name: Install ARM GCC toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi
+          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
 
       - name: Build STM32 Release
         run: |

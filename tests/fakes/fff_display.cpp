@@ -1,5 +1,7 @@
 #include "fakes/fff_display.hpp"
 
+#include <utility>
+
 DEFINE_FAKE_VALUE_FUNC(driver_status_t, fake_display_clear, struct display*);
 DEFINE_FAKE_VALUE_FUNC(driver_status_t, fake_display_set_cursor, struct display*, uint8_t, uint8_t);
 DEFINE_FAKE_VALUE_FUNC(driver_status_t, fake_display_write_data, struct display*, const uint8_t*, size_t);
