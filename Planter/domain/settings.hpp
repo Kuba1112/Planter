@@ -17,7 +17,9 @@ struct UserSettings {
     static constexpr uint16_t kDefaultCalibMin = 1400u;
     static constexpr uint16_t kDefaultCalibMax = 4065u;
     static constexpr uint8_t  kDefaultWateringPoint = 30u;
+    static constexpr uint8_t  kMinWateringTimeS = 1u;
     static constexpr uint8_t  kDefaultWateringTimeS = 3u;
+    static constexpr uint8_t  kMaxWateringTimeS = 10u;
     static constexpr uint8_t  kMaxWateringPoint = 50u;
 
     uint16_t calib_min{kDefaultCalibMin};

@@ -72,6 +72,7 @@ add_executable(planter_domain_tests
     domain/test_sensor_service.cpp
     domain/test_watering_controller.cpp
     domain/test_bthome_service.cpp
+    domain/test_task_watchdog.cpp
     app/test_system_coordinator.cpp
 )
 

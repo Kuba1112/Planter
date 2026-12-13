@@ -172,6 +172,12 @@ public:
     /** @brief Render a centered status message screen (e.g. Calibration complete/cancelled). */
     void renderMessageScreen(const char* title, const char* line1, const char* line2);
 
+    /** @brief Render a 3-line safety alert screen (e.g. Low Battery / No Water / Sensor Error). */
+    void renderWateringFaultScreen(const char* title,
+                                   const char* line1,
+                                   const char* line2,
+                                   const char* line3 = nullptr);
+
 private:
     static const assets::BigGlyph* findBigGlyph(char ch);
 

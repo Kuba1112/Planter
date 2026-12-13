@@ -8,6 +8,7 @@ else()
     )
     target_include_directories(planter_rtos PRIVATE
         ${CMAKE_SOURCE_DIR}/Core/Inc
+        ${CMAKE_SOURCE_DIR}/Planter/bsp
         ${CMAKE_SOURCE_DIR}/Drivers/STM32F1xx_HAL_Driver/Inc
         ${CMAKE_SOURCE_DIR}/Drivers/STM32F1xx_HAL_Driver/Inc/Legacy
         ${CMAKE_SOURCE_DIR}/Drivers/CMSIS/Device/ST/STM32F1xx/Include

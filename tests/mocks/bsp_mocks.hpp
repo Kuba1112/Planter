@@ -13,6 +13,7 @@
 #include "ports/i_power_control.hpp"
 #include "ports/i_pump_actuator.hpp"
 #include "ports/i_soil_adc.hpp"
+#include "ports/i_watchdog.hpp"
 
 namespace test_mocks {
 
@@ -63,6 +64,11 @@ public:
     MOCK_METHOD(bool, consumeClick, (domain::ports::ButtonId btn), (override));
     MOCK_METHOD(uint32_t, measureHoldMs, (domain::ports::ButtonId btn, uint32_t max_ms), (override));
     MOCK_METHOD(void, waitRelease, (domain::ports::ButtonId btn, uint32_t max_ms), (override));
+};
+
+class MockWatchdog : public domain::ports::IWatchdog {
+public:
+    MOCK_METHOD(void, kick, (), (override));
 };
 
 } // namespace test_mocks

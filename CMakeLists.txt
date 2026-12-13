@@ -45,7 +45,6 @@ else()
   target_compile_options(planter_build_options INTERFACE
     $<$<COMPILE_LANGUAGE:C>:${CUBE_CMAKE_C_FLAGS}>
     $<$<COMPILE_LANGUAGE:CXX>:${CUBE_CMAKE_CXX_FLAGS}>
-    -Os
     $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
@@ -115,7 +114,6 @@ target_compile_definitions(${BUILD_UNIT_0_NAME} PRIVATE
 
 target_compile_options(${BUILD_UNIT_0_NAME} PRIVATE
   # User defined compiler options
-  -Os
   $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>
   $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
   $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
@@ -144,7 +142,9 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c
   Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
 
-  # BSP layer (C++)
+  # BSP layer (C / C++)
+  Planter/bsp/safety_failsafe.c
+  Planter/bsp/stm32_watchdog.cpp
   Planter/bsp/stm32_i2c_bus.cpp
   Planter/bsp/power_control.cpp
   Planter/bsp/soil_adc.cpp

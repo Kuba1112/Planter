@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app_bridge.h"
+#include "safety_failsafe.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -131,7 +132,8 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+  Safety_EmergencyStopPump();
+  Safety_CaptureResetReason();
   /* USER CODE END Init */
 
   /* Configure the system clock */
@@ -191,6 +193,12 @@ int main(void)
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   BLETaskHandle = osThreadNew(StartBLETask, NULL, &BLETask_attributes);
+  if ((InitTaskHandle == NULL) || (SensorsTaskHandle == NULL) ||
+      (WateringTaskHandle == NULL) || (GUITaskHandle == NULL) ||
+      (BLETaskHandle == NULL))
+  {
+    Error_Handler();
+  }
   App_InitRtos(GUITaskHandle, WateringTaskHandle, BLETaskHandle);
   /* USER CODE END RTOS_THREADS */
 
@@ -741,11 +749,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
-  __disable_irq();
-  // Small delay to allow voltage to stabilize before rebooting
-  for (volatile uint32_t i = 0; i < 500000; i++) {}
-  NVIC_SystemReset();
+  Safety_HandleFatalFault(SAFETY_FAULT_ERROR_HANDLER, 0u, 0u);
   /* USER CODE END Error_Handler_Debug */
 }
 #ifdef USE_FULL_ASSERT

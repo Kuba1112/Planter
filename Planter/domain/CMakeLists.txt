@@ -5,6 +5,7 @@ add_library(planter_domain STATIC
     sensor_service.cpp
     watering_controller.cpp
     bthome_service.cpp
+    task_watchdog.cpp
 )
 
 target_include_directories(planter_domain PUBLIC

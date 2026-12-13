@@ -22,7 +22,8 @@ UiController::UiController(DisplayRenderer& renderer,
                            domain::ports::ISoilAdc& soil_adc,
                            domain::ports::IPowerControl& power,
                            domain::ports::IButtons& buttons,
-                           domain::ports::ISystemClock& clock)
+                           domain::ports::ISystemClock& clock,
+                           domain::TaskWatchdog* watchdog)
     : renderer_(renderer),
       telemetry_(telemetry),
       settings_(settings),
@@ -31,7 +32,14 @@ UiController::UiController(DisplayRenderer& renderer,
       soil_adc_(soil_adc),
       power_(power),
       buttons_(buttons),
-      clock_(clock) {}
+      clock_(clock),
+      watchdog_(watchdog) {}
+
+void UiController::checkinWatchdog() {
+    if (watchdog_ != nullptr) {
+        watchdog_->checkin(domain::WatchdogTask::Gui);
+    }
+}
 
 void UiController::showHome() {
     last_watering_phase_ = domain::WateringPhase::Idle;
@@ -65,6 +73,28 @@ void UiController::renderWatering(domain::WateringPhase phase) {
     }
 }
 
+void UiController::renderWateringFault(domain::WateringFault fault) {
+    if (fault == domain::WateringFault::LowBattery) {
+        renderer_.renderWateringFaultScreen("Low Battery",
+                                            "Watering disabled",
+                                            "Planter needs",
+                                            "charging");
+        renderer_.flush();
+    } else if (fault == domain::WateringFault::DryRunNoWater) {
+        renderer_.renderWateringFaultScreen("No Water!",
+                                            "Watering disabled",
+                                            "Refill tank, then",
+                                            "save in Settings");
+        renderer_.flush();
+    } else if (fault == domain::WateringFault::SensorOutOfRange) {
+        renderer_.renderWateringFaultScreen("Sensor Error",
+                                            "Watering disabled",
+                                            "Check soil probe",
+                                            "and calibrate");
+        renderer_.flush();
+    }
+}
+
 void UiController::sleep() {
     last_watering_phase_ = domain::WateringPhase::Idle;
     renderer_.sleep();
@@ -91,6 +121,7 @@ bool UiController::runDetailsScreen() {
 
     const uint32_t opened_at = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
+        checkinWatchdog();
         if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
             return true;
         }
@@ -137,6 +168,7 @@ bool UiController::runDataScreen() {
 
     const uint32_t opened_at = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
+        checkinWatchdog();
         if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
             return true;
         }
@@ -155,6 +187,7 @@ bool UiController::runDataScreen() {
 bool UiController::measureCalibrationStep(const char* prompt_line1, uint16_t& out_raw) {
     const uint32_t step_start = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
+        checkinWatchdog();
         if ((clock_.nowMs() - step_start) > kCalibTimeoutMs) {
             return false;
         }
@@ -205,6 +238,7 @@ bool UiController::askCalibration(domain::UserSettings& draft) {
 
     const uint32_t asked_at = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
+        checkinWatchdog();
         if ((clock_.nowMs() - asked_at) > kInactivityTimeoutMs) {
             return true;
         }
@@ -239,6 +273,7 @@ bool UiController::runSettingsMenu() {
     uint32_t last_input = clock_.nowMs();
 
     for (uint32_t iter = 0u; iter < kMaxUiLoopIter; ++iter) {
+        checkinWatchdog();
         if ((clock_.nowMs() - last_input) > kInactivityTimeoutMs) {
             persistSettings(draft);
             timed_out = true;

@@ -24,6 +24,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "safety_failsafe.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -70,6 +71,18 @@ void vApplicationIdleHook(void)
   /* Enter Sleep mode via WFI to halt the CPU core clock during idle slices.
    * SysTick and all peripherals continue running, keeping FreeRTOS time 100% accurate. */
   __WFI();
+}
+
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
+{
+  (void)xTask;
+  (void)pcTaskName;
+  Safety_HandleFatalFault(SAFETY_FAULT_STACK_OVERFLOW, 0u, 0u);
+}
+
+void vApplicationMallocFailedHook(void)
+{
+  Safety_HandleFatalFault(SAFETY_FAULT_MALLOC_FAILED, 0u, 0u);
 }
 /* USER CODE END Application */
 

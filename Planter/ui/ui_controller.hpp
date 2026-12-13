@@ -15,6 +15,7 @@
 #include "ports/i_system_clock.hpp"
 #include "sensor_service.hpp"
 #include "settings.hpp"
+#include "task_watchdog.hpp"
 #include "telemetry_store.hpp"
 #include "watering_controller.hpp"
 
@@ -36,7 +37,8 @@ public:
                  domain::ports::ISoilAdc& soil_adc,
                  domain::ports::IPowerControl& power,
                  domain::ports::IButtons& buttons,
-                 domain::ports::ISystemClock& clock);
+                 domain::ports::ISystemClock& clock,
+                 domain::TaskWatchdog* watchdog = nullptr);
 
     /** @brief Draw the initial Home screen frame. */
     void showHome();
@@ -46,6 +48,9 @@ public:
 
     /** @brief Render the active watering/soaking view (called while watering is active). */
     void renderWatering(domain::WateringPhase phase);
+
+    /** @brief Render a watering safety alert screen (Low Battery / No Water / Sensor Error). */
+    void renderWateringFault(domain::WateringFault fault);
 
     /** @brief Put the OLED panel into sleep mode. */
     void sleep();
@@ -77,6 +82,7 @@ private:
     bool runCalibration(domain::UserSettings& draft);
     bool measureCalibrationStep(const char* prompt_line1, uint16_t& out_raw);
     void persistSettings(const domain::UserSettings& draft);
+    void checkinWatchdog();
 
     DisplayRenderer& renderer_;
     domain::TelemetryStore& telemetry_;
@@ -87,6 +93,7 @@ private:
     domain::ports::IPowerControl& power_;
     domain::ports::IButtons& buttons_;
     domain::ports::ISystemClock& clock_;
+    domain::TaskWatchdog* watchdog_;
     domain::WateringPhase last_watering_phase_{domain::WateringPhase::Idle};
 };
 

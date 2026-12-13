@@ -302,9 +302,10 @@ void DisplayRenderer::renderHomeScreen(const char* plant_name,
     if (frac_1 < 0) {
         frac_1 = -frac_1;
     }
-    char temp_buf[12];
-    (void)std::snprintf(temp_buf, sizeof(temp_buf), "%ld.%ld",
-                        static_cast<long>(int_part), static_cast<long>(frac_1));
+    const unsigned frac_digit = static_cast<unsigned>(frac_1 % 10);
+    char temp_buf[16];
+    (void)std::snprintf(temp_buf, sizeof(temp_buf), "%ld.%u",
+                        static_cast<long>(int_part), frac_digit);
     drawBigText(17, 18, temp_buf);
     drawText5x8(58, 17, "o");
     drawText5x8(62, 24, "C");
@@ -468,6 +469,20 @@ void DisplayRenderer::renderMessageScreen(const char* title, const char* line1, 
     drawRoundedRect(4, 18, 120u, 36u);
     drawText5x8Aligned(0, 26, kWidth, line1, Align::Center);
     drawText5x8Aligned(0, 39, kWidth, line2, Align::Center);
+}
+
+void DisplayRenderer::renderWateringFaultScreen(const char* title,
+                                                const char* line1,
+                                                const char* line2,
+                                                const char* line3) {
+    clearBuffer();
+    drawHeader(title);
+    drawRoundedRect(2, 15, 124u, 46u);
+    drawText5x8Aligned(0, 21, kWidth, line1, Align::Center);
+    drawText5x8Aligned(0, 34, kWidth, line2, Align::Center);
+    if ((line3 != nullptr) && (line3[0] != '\0')) {
+        drawText5x8Aligned(0, 47, kWidth, line3, Align::Center);
+    }
 }
 
 } // namespace ui

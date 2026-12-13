@@ -28,8 +28,10 @@
 #include "soil_adc.hpp"
 #include "stm32_clock.hpp"
 #include "stm32_i2c_bus.hpp"
+#include "stm32_watchdog.hpp"
 #include "system_coordinator.hpp"
 #include "task_flags.hpp"
+#include "task_watchdog.hpp"
 #include "telemetry_store.hpp"
 #include "tsl25911_adapter.h"
 #include "tsl25911_proxy.h"
@@ -91,6 +93,7 @@ private:
     rtos::Mutex stats_mutex_{};
     rtos::Mutex ble_tx_mutex_{};
     rtos::Mutex ble_counter_mutex_{};
+    rtos::Mutex watchdog_mutex_{};
 
     /* Typed thread flags */
     rtos::ThreadFlags<rtos::GuiFlag> gui_flags_{};
@@ -107,6 +110,7 @@ private:
     bsp::BleUart ble_uart_;
     bsp::Stm32Buttons buttons_{};
     bsp::Stm32Clock clock_{};
+    bsp::Stm32Watchdog hw_watchdog_{};
 
     /* C Driver layer (Hardware Proxies + Virtual API Adapters) */
     struct sht4x_proxy sht4x_proxy_{};
@@ -121,6 +125,7 @@ private:
     domain::TelemetryStore telemetry_;
     domain::PlantStatsTracker stats_;
     domain::SensorService sensors_;
+    domain::TaskWatchdog watchdog_;
     domain::WateringController watering_;
     domain::BthomeService bthome_;
 

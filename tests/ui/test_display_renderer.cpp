@@ -98,4 +98,23 @@ TEST_F(DisplayRendererTest, RenderHomeScreenProducesNonEmptyFramebuffer) {
     EXPECT_TRUE(any_pixel_set);
 }
 
+TEST_F(DisplayRendererTest, RenderWateringFaultScreenPopulatesFramebufferAndFlushes) {
+    ui::DisplayRenderer renderer(disp_.handle());
+    renderer.flush();
+    disp_.clearCapturedWrites();
+
+    renderer.renderWateringFaultScreen("Low Battery", "Watering disabled", "Planter needs", "charging");
+    renderer.flush();
+
+    EXPECT_FALSE(disp_.writes().empty());
+    bool any_pixel_set = false;
+    for (uint8_t byte : renderer.framebuffer()) {
+        if (byte != 0u) {
+            any_pixel_set = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(any_pixel_set);
+}
+
 } // namespace

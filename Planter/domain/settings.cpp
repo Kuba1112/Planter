@@ -55,6 +55,11 @@ void UserSettings::sanitizeCalibration() {
     if (watering_point > kMaxWateringPoint) {
         watering_point = kMaxWateringPoint;
     }
+    if (watering_time_s < kMinWateringTimeS) {
+        watering_time_s = kDefaultWateringTimeS;
+    } else if (watering_time_s > kMaxWateringTimeS) {
+        watering_time_s = kMaxWateringTimeS;
+    }
 }
 
 SettingsStore::SettingsStore(const ports::IFlashStorage& flash, rtos::Mutex& mutex)

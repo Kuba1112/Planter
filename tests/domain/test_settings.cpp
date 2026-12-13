@@ -42,19 +42,23 @@ TEST(UserSettingsTest, SanitizeCalibrationSwapsInvertedAndFallsBackWhenTooClose)
     inverted.calib_max = 1500u;
     inverted.plant_index = 99u;
     inverted.watering_point = 80u;
+    inverted.watering_time_s = 250u;
     inverted.sanitizeCalibration();
 
     EXPECT_EQ(inverted.calib_min, 1500u);
     EXPECT_EQ(inverted.calib_max, 3500u);
     EXPECT_EQ(inverted.plant_index, 0u);
     EXPECT_EQ(inverted.watering_point, domain::UserSettings::kMaxWateringPoint);
+    EXPECT_EQ(inverted.watering_time_s, domain::UserSettings::kMaxWateringTimeS);
 
     domain::UserSettings too_close{};
     too_close.calib_min = 2000u;
     too_close.calib_max = 2050u;
+    too_close.watering_time_s = 0u;
     too_close.sanitizeCalibration();
     EXPECT_EQ(too_close.calib_min, domain::UserSettings::kDefaultCalibMin);
     EXPECT_EQ(too_close.calib_max, domain::UserSettings::kDefaultCalibMax);
+    EXPECT_EQ(too_close.watering_time_s, domain::UserSettings::kDefaultWateringTimeS);
 }
 
 class SettingsStoreTest : public ::testing::Test {

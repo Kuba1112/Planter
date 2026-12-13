@@ -41,10 +41,11 @@ App::App(I2C_HandleTypeDef* hi2c,
                settings_,
                telemetry_,
                clock_),
-      watering_(pump_, sensors_, settings_, power_, clock_),
+      watchdog_(hw_watchdog_, clock_, watchdog_mutex_),
+      watering_(pump_, sensors_, settings_, telemetry_, power_, clock_, &watchdog_),
       bthome_(ble_uart_, settings_, ble_counter_mutex_, kBindkey, kDeviceMac),
       renderer_(sh1106_adapter_as_display(&sh1106_adapter_)),
-      ui_(renderer_, telemetry_, settings_, stats_, sensors_, soil_adc_, power_, buttons_, clock_) {}
+      ui_(renderer_, telemetry_, settings_, stats_, sensors_, soil_adc_, power_, buttons_, clock_, &watchdog_) {}
 
 void App::earlyInit() {
     power_.configureUnusedPins();
@@ -59,6 +60,7 @@ void App::initRtos(osThreadId_t gui_thread,
     (void)stats_mutex_.init();
     (void)ble_tx_mutex_.init();
     (void)ble_counter_mutex_.init();
+    (void)watchdog_mutex_.init();
 
     gui_flags_.bind(gui_thread);
     watering_flags_.bind(watering_thread);
@@ -94,10 +96,22 @@ void App::runInitTask() {
     (void)tsl25911_proxy_configure(&tsl25911_proxy_, bus, &tsl_cfg);
     (void)tsl25911_adapter_init(&tsl25911_adapter_, &tsl25911_proxy_);
 
-    /* 3. Initialize BLE and power up sensors */
+    /* 3. Initialize BLE, power up sensors, sample initial battery, and start IWDG */
     bthome_.init();
     power_.sensorsPowerUp();
-    ui_.showHome();
+    (void)sensors_.sampleBattery();
+    watering_.evaluateBatteryState(telemetry_.snapshot().battery_centi_v);
+
+    if (watering_.fault() != domain::WateringFault::None) {
+        ui_.renderWateringFault(watering_.fault());
+    } else {
+        ui_.showHome();
+    }
+
+    watchdog_.setTaskRequired(domain::WatchdogTask::Sensors, true);
+    watchdog_.setTaskRequired(domain::WatchdogTask::Gui, true);
+    watchdog_.setTaskRequired(domain::WatchdogTask::Ble, true);
+    hw_watchdog_.start();
 
     (void)coordinator_.wakeFromSleep();
     osThreadExit();
@@ -134,25 +148,36 @@ void App::runSensorsTask() {
             if (!coordinator_.isWatering()) {
                 const uint8_t soil_pct = sensors_.sampleSoil();
                 const domain::UserSettings cfg = settings_.get();
-                if (soil_pct <= cfg.watering_point) {
+                if ((soil_pct <= cfg.watering_point) && watering_.canStartWatering()) {
                     watering_flags_.set(rtos::WateringFlag::Start);
                 }
             }
+            watchdog_.checkin(domain::WatchdogTask::Sensors);
+            (void)watchdog_.evaluateAndKick();
             osDelay(kAwakePollMs);
         } else {
+            watchdog_.setTaskRequired(domain::WatchdogTask::Gui, false);
+            watchdog_.setTaskRequired(domain::WatchdogTask::Ble, false);
+
             const uint8_t soil_pct = sensors_.sampleSoil();
             (void)sensors_.sampleBattery();
             const domain::TelemetrySnapshot snap = telemetry_.snapshot();
+            watering_.evaluateBatteryState(snap.battery_centi_v);
             (void)bthome_.sendTelemetry(snap);
 
             const domain::UserSettings cfg = settings_.get();
-            if (soil_pct <= cfg.watering_point) {
+            if ((soil_pct <= cfg.watering_point) && watering_.canStartWatering()) {
                 (void)coordinator_.wakeFromSleep();
+                watchdog_.setTaskRequired(domain::WatchdogTask::Gui, true);
+                watchdog_.setTaskRequired(domain::WatchdogTask::Ble, true);
                 gui_flags_.set(rtos::GuiFlag::Wakeup);
                 watering_flags_.set(rtos::WateringFlag::Start);
+                watchdog_.kickForSleepBoundary();
                 osDelay(100u);
             } else {
+                watchdog_.kickForSleepBoundary();
                 power_.enterStopMode(kSleepCycleS);
+                watchdog_.kickForSleepBoundary();
             }
         }
     }
@@ -174,6 +199,7 @@ void App::runGuiTask() {
 
     for (;;) {
         if (coordinator_.isAwake()) {
+            watchdog_.checkin(domain::WatchdogTask::Gui);
             const uint32_t flags = rtos::ThreadFlags<rtos::GuiFlag>::waitAny(
                 rtos::toMask(rtos::GuiFlag::All), 500u);
 
@@ -181,6 +207,9 @@ void App::runGuiTask() {
                 if (!coordinator_.isWatering()) {
                     if ((flags & rtos::toMask(rtos::GuiFlag::Settings)) != 0u) {
                         const bool timed_out = ui_.runSettingsMenu();
+                        if (!timed_out) {
+                            watering_.clearFault();
+                        }
                         ui_.showHome();
                         rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
                         last_activity = activityTimeAfterScreen(timed_out);
@@ -205,7 +234,11 @@ void App::runGuiTask() {
                 ui_.renderWatering(watering_.phase());
                 last_activity = HAL_GetTick();
             } else {
-                if (was_watering) {
+                const domain::WateringFault active_fault = watering_.fault();
+                if (active_fault != domain::WateringFault::None) {
+                    was_watering = false;
+                    ui_.renderWateringFault(active_fault);
+                } else if (was_watering) {
                     was_watering = false;
                     ui_.showHome();
                 } else {
@@ -223,6 +256,8 @@ void App::runGuiTask() {
                 rtos::toMask(rtos::GuiFlag::Wakeup), osWaitForever);
             if (flags != 0u) {
                 (void)coordinator_.wakeFromSleep();
+                watchdog_.setTaskRequired(domain::WatchdogTask::Gui, true);
+                watchdog_.setTaskRequired(domain::WatchdogTask::Ble, true);
                 ui_.wakeup();
                 last_activity = HAL_GetTick();
                 rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
@@ -244,7 +279,9 @@ void App::runWateringTask() {
             }
 
             coordinator_.beginWatering();
+            watchdog_.setTaskRequired(domain::WatchdogTask::Watering, true);
             watering_.runProcedure();
+            watchdog_.setTaskRequired(domain::WatchdogTask::Watering, false);
             coordinator_.endWatering();
 
             rtos::ThreadFlags<rtos::WateringFlag>::clear(rtos::toMask(rtos::WateringFlag::Start));
@@ -259,8 +296,10 @@ void App::runBleTask() {
             rtos::toMask(rtos::BleFlag::Send), kBleBroadcastMs);
 
         if (coordinator_.isAwake() && !coordinator_.isWatering()) {
+            watchdog_.checkin(domain::WatchdogTask::Ble);
             (void)sensors_.sampleBattery();
             const domain::TelemetrySnapshot snap = telemetry_.snapshot();
+            watering_.evaluateBatteryState(snap.battery_centi_v);
             (void)bthome_.sendTelemetry(snap);
         }
     }

@@ -172,4 +172,20 @@ TEST_F(UiControllerTest, CalibrationFlowDisablesAndRestoresWatchdogAndPersistsNe
     EXPECT_EQ(saved.calib_max, 3800u);
 }
 
+TEST_F(UiControllerTest, RenderWateringFaultFlushesLowBatteryAndOtherAlerts) {
+    renderer_.flush();
+    disp_.clearCapturedWrites();
+
+    ui_.renderWateringFault(domain::WateringFault::LowBattery);
+    EXPECT_FALSE(disp_.writes().empty());
+
+    disp_.clearCapturedWrites();
+    ui_.renderWateringFault(domain::WateringFault::DryRunNoWater);
+    EXPECT_FALSE(disp_.writes().empty());
+
+    disp_.clearCapturedWrites();
+    ui_.renderWateringFault(domain::WateringFault::SensorOutOfRange);
+    EXPECT_FALSE(disp_.writes().empty());
+}
+
 } // namespace
