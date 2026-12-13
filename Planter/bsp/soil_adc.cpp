@@ -14,7 +14,7 @@ constexpr uint32_t kSoilSettleMs = 35u;
 constexpr uint32_t kAdcPollTimeoutMs = 10u;
 } // namespace
 
-SoilAdc::SoilAdc(ADC_HandleTypeDef* hadc, PowerControl& power)
+SoilAdc::SoilAdc(ADC_HandleTypeDef* hadc, domain::ports::IPowerControl& power)
     : hadc_(hadc), power_(power) {}
 
 uint16_t SoilAdc::readRawFiltered() {

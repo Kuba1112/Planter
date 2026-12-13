@@ -84,7 +84,7 @@ uint16_t BatteryAdc::readVoltageCentiV() {
     return static_cast<uint16_t>(v_bat);
 }
 
-uint8_t BatteryAdc::voltageToPercent(uint16_t voltage_centi_v) {
+uint8_t BatteryAdc::convertVoltageToPercent(uint16_t voltage_centi_v) {
     const uint16_t mv = static_cast<uint16_t>(voltage_centi_v * 10u);
 
     if (mv >= kLipoSocTable.front().voltage_mv) {

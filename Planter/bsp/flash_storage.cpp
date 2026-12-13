@@ -10,27 +10,26 @@
 namespace bsp {
 
 namespace {
-constexpr uint32_t kPageAddr        = 0x0800FC00u;
-constexpr uint32_t kAddrCalibMin    = kPageAddr + 0x00u;
-constexpr uint32_t kAddrCalibMax    = kPageAddr + 0x02u;
-constexpr uint32_t kAddrWaterPoint  = kPageAddr + 0x04u;
-constexpr uint32_t kAddrWaterTime   = kPageAddr + 0x06u;
-constexpr uint32_t kAddrPlantIdx    = kPageAddr + 0x08u;
-constexpr uint32_t kAddrLastWater   = kPageAddr + 0x0Cu; /* 4-byte aligned */
-constexpr uint32_t kAddrBleCounter  = kPageAddr + 0x10u; /* 4-byte aligned */
+constexpr uintptr_t kOffCalibMin    = 0x00u;
+constexpr uintptr_t kOffCalibMax    = 0x02u;
+constexpr uintptr_t kOffWaterPoint  = 0x04u;
+constexpr uintptr_t kOffWaterTime   = 0x06u;
+constexpr uintptr_t kOffPlantIdx    = 0x08u;
+constexpr uintptr_t kOffLastWater   = 0x0Cu; /* 4-byte aligned */
+constexpr uintptr_t kOffBleCounter  = 0x10u; /* 4-byte aligned */
 
-inline uint16_t readHalfWord(uint32_t addr) {
+inline uint16_t readHalfWord(uintptr_t addr) {
     return *reinterpret_cast<volatile const uint16_t*>(addr);
 }
 
-inline uint32_t readWord(uint32_t addr) {
+inline uint32_t readWord(uintptr_t addr) {
     return *reinterpret_cast<volatile const uint32_t*>(addr);
 }
 } // namespace
 
 bool FlashStorage::load(PersistedRecord& out) const {
-    const uint16_t calib_min = readHalfWord(kAddrCalibMin);
-    const uint16_t calib_max = readHalfWord(kAddrCalibMax);
+    const uint16_t calib_min = readHalfWord(page_addr_ + kOffCalibMin);
+    const uint16_t calib_max = readHalfWord(page_addr_ + kOffCalibMax);
 
     if ((calib_min == 0xFFFFu) && (calib_max == 0xFFFFu)) {
         return false;
@@ -38,17 +37,17 @@ bool FlashStorage::load(PersistedRecord& out) const {
 
     out.calib_min = calib_min;
     out.calib_max = calib_max;
-    out.watering_point = static_cast<uint8_t>(readHalfWord(kAddrWaterPoint));
-    out.watering_time = static_cast<uint8_t>(readHalfWord(kAddrWaterTime));
-    out.plant_index = static_cast<uint8_t>(readHalfWord(kAddrPlantIdx));
-    out.last_watering_rtc = readWord(kAddrLastWater);
-    const uint32_t epoch = readWord(kAddrBleCounter);
+    out.watering_point = static_cast<uint8_t>(readHalfWord(page_addr_ + kOffWaterPoint));
+    out.watering_time = static_cast<uint8_t>(readHalfWord(page_addr_ + kOffWaterTime));
+    out.plant_index = static_cast<uint8_t>(readHalfWord(page_addr_ + kOffPlantIdx));
+    out.last_watering_rtc = readWord(page_addr_ + kOffLastWater);
+    const uint32_t epoch = readWord(page_addr_ + kOffBleCounter);
     out.ble_counter_epoch = (epoch == 0xFFFFFFFFu) ? 0u : epoch;
     return true;
 }
 
 uint32_t FlashStorage::readBleEpoch() const {
-    const uint32_t epoch = readWord(kAddrBleCounter);
+    const uint32_t epoch = readWord(page_addr_ + kOffBleCounter);
     return (epoch == 0xFFFFFFFFu) ? 0u : epoch;
 }
 
@@ -61,20 +60,20 @@ bool FlashStorage::save(const PersistedRecord& rec) const {
 
     FLASH_EraseInitTypeDef erase{};
     erase.TypeErase = FLASH_TYPEERASE_PAGES;
-    erase.PageAddress = kPageAddr;
+    erase.PageAddress = page_addr_;
     erase.NbPages = 1u;
 
     uint32_t page_error = 0u;
     bool ok = (HAL_FLASHEx_Erase(&erase, &page_error) == HAL_OK);
 
     if (ok) {
-        ok = (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, kAddrCalibMin, rec.calib_min) == HAL_OK) &&
-             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, kAddrCalibMax, rec.calib_max) == HAL_OK) &&
-             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, kAddrWaterPoint, rec.watering_point) == HAL_OK) &&
-             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, kAddrWaterTime, rec.watering_time) == HAL_OK) &&
-             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, kAddrPlantIdx, rec.plant_index) == HAL_OK) &&
-             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, kAddrLastWater, rec.last_watering_rtc) == HAL_OK) &&
-             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, kAddrBleCounter, rec.ble_counter_epoch) == HAL_OK);
+        ok = (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, page_addr_ + kOffCalibMin, rec.calib_min) == HAL_OK) &&
+             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, page_addr_ + kOffCalibMax, rec.calib_max) == HAL_OK) &&
+             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, page_addr_ + kOffWaterPoint, rec.watering_point) == HAL_OK) &&
+             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, page_addr_ + kOffWaterTime, rec.watering_time) == HAL_OK) &&
+             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_HALFWORD, page_addr_ + kOffPlantIdx, rec.plant_index) == HAL_OK) &&
+             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, page_addr_ + kOffLastWater, rec.last_watering_rtc) == HAL_OK) &&
+             (HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, page_addr_ + kOffBleCounter, rec.ble_counter_epoch) == HAL_OK);
     }
 
     (void)HAL_FLASH_Lock();

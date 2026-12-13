@@ -4,10 +4,8 @@
  */
 
 #include "bthome_service.hpp"
-#include <array>
 #include <cstring>
 #include "aes_ccm.h"
-#include "bthome_secrets.h"
 
 namespace domain {
 
@@ -19,15 +17,18 @@ constexpr uint8_t kBthomeIdHumidity      = 0x03u;
 constexpr uint8_t kBthomeIdSoilMoisture  = 0x14u;
 constexpr uint8_t kUartStartByte         = 0xAAu;
 constexpr uint8_t kUartStopByte          = 0x55u;
-
-constexpr std::array<uint8_t, 16> kBindkey = BTHOME_BINDKEY_BYTES;
-constexpr std::array<uint8_t, 6> kDeviceMac = {0xE8u, 0xE1u, 0xE2u, 0x01u, 0x02u, 0x03u};
 } // namespace
 
-BthomeService::BthomeService(bsp::BleUart& uart,
+BthomeService::BthomeService(ports::IBleTransport& uart,
                              SettingsStore& settings,
-                             rtos::Mutex& counter_mutex)
-    : uart_(uart), settings_(settings), counter_mutex_(counter_mutex) {}
+                             rtos::Mutex& counter_mutex,
+                             const std::array<uint8_t, 16>& bindkey,
+                             const std::array<uint8_t, 6>& device_mac)
+    : uart_(uart),
+      settings_(settings),
+      counter_mutex_(counter_mutex),
+      bindkey_(bindkey),
+      device_mac_(device_mac) {}
 
 uint8_t BthomeService::crc8(const uint8_t* data, size_t len) {
     uint8_t crc = 0x00u;
@@ -76,7 +77,7 @@ bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
 
     /* 1. Build 13-byte BTHome v2 Nonce */
     uint8_t nonce[BTHOME_NONCE_LEN]{};
-    std::memcpy(&nonce[0], kDeviceMac.data(), kDeviceMac.size());
+    std::memcpy(&nonce[0], device_mac_.data(), device_mac_.size());
     nonce[6] = 0xD2u; /* UUID 0xFCD2 little-endian */
     nonce[7] = 0xFCu;
     nonce[8] = kBthomeHeaderEncrypted;
@@ -108,7 +109,7 @@ bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
 
     /* 3. Encrypt payload in-place with AES-128-CCM */
     uint8_t mic[BTHOME_MIC_LEN]{};
-    AES_CCM_Encrypt(kBindkey.data(), nonce, payload, raw_len, mic);
+    AES_CCM_Encrypt(bindkey_.data(), nonce, payload, raw_len, mic);
 
     /* 4. Assemble BTHome advertisement payload */
     uint8_t adv[32]{};
@@ -124,7 +125,7 @@ bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
     adv_len += BTHOME_MIC_LEN;
 
     /* 5. Wrap in UART frame: [0xAA][LEN][ADV...][CRC8][0x55] */
-    uint8_t frame[bsp::BleUart::kMaxFrameSize]{};
+    uint8_t frame[ports::IBleTransport::kMaxFrameSize]{};
     size_t frame_len = 0u;
     frame[frame_len++] = kUartStartByte;
     frame[frame_len++] = static_cast<uint8_t>(adv_len);

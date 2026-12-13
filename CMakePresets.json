@@ -42,6 +42,25 @@
                 "CUBE_CMAKE_ASM_FLAGS": "-mfloat-abi=soft;-mthumb;--specs=nano.specs;-mcpu=cortex-m3;-x;assembler-with-cpp",
                 "CUBE_CMAKE_EXE_LINKER_FLAGS": "-mfloat-abi=soft;-mthumb;--specs=nano.specs;-mcpu=cortex-m3;-TSTM32F103C8TX_FLASH.ld;--specs=nosys.specs;-Wl,-Map=PlantCareFinal.map;-Wl,--gc-sections;-static"
             }
+        },
+        {
+            "name": "HostTests",
+            "displayName": "Host Unit Tests (GTest + FFF + GMock)",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "PLANTER_BUILD_TESTS": "ON"
+            }
+        },
+        {
+            "name": "HostTestsSanitized",
+            "displayName": "Host Unit Tests + ASan/UBSan + Coverage (Linux/CI)",
+            "inherits": "HostTests",
+            "cacheVariables": {
+                "PLANTER_ENABLE_SANITIZERS": "ON",
+                "PLANTER_ENABLE_COVERAGE": "ON"
+            }
         }
     ],
     "buildPresets": [
@@ -52,6 +71,30 @@
         {
             "name": "Release",
             "configurePreset": "Release"
+        },
+        {
+            "name": "HostTests",
+            "configurePreset": "HostTests"
+        },
+        {
+            "name": "HostTestsSanitized",
+            "configurePreset": "HostTestsSanitized"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "HostTests",
+            "configurePreset": "HostTests",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "HostTestsSanitized",
+            "configurePreset": "HostTestsSanitized",
+            "output": {
+                "outputOnFailure": true
+            }
         }
     ]
 }

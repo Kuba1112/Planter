@@ -4,8 +4,6 @@
  */
 
 #include "watering_controller.hpp"
-#include "cmsis_os.h"
-#include "main.h"
 
 namespace domain {
 
@@ -14,27 +12,29 @@ constexpr uint32_t kSoakPollIntervalMs = 800u;
 constexpr uint32_t kMaxSoakIterations = 32u; /* Bounded upper limit (Power of Ten Rule 2) */
 } // namespace
 
-WateringController::WateringController(bsp::PumpActuator& pump,
+WateringController::WateringController(ports::IPumpActuator& pump,
                                        SensorService& sensors,
                                        SettingsStore& settings,
-                                       bsp::PowerControl& power)
+                                       ports::IPowerControl& power,
+                                       ports::ISystemClock& clock)
     : pump_(pump),
       sensors_(sensors),
       settings_(settings),
-      power_(power) {}
+      power_(power),
+      clock_(clock) {}
 
 void WateringController::runSoakingWait() {
     phase_ = WateringPhase::Soaking;
 
-    const uint32_t start = HAL_GetTick();
+    const uint32_t start = clock_.nowMs();
     const uint32_t duration_ms = kStabilizationTimeS * 1000u;
 
     for (uint32_t i = 0u; i < kMaxSoakIterations; ++i) {
-        if ((HAL_GetTick() - start) > duration_ms) {
+        if ((clock_.nowMs() - start) > duration_ms) {
             break;
         }
         (void)sensors_.sampleSoil();
-        osDelay(kSoakPollIntervalMs);
+        clock_.delayMs(kSoakPollIntervalMs);
     }
 }
 
@@ -45,7 +45,7 @@ void WateringController::runProcedure() {
     for (uint8_t attempt = 0u; attempt < kMaxAttempts; ++attempt) {
         phase_ = WateringPhase::Pumping;
         pump_.softStart();
-        osDelay(pump_ms);
+        clock_.delayMs(pump_ms);
         pump_.stop();
 
         runSoakingWait();

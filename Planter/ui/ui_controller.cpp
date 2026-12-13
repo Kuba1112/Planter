@@ -4,9 +4,6 @@
  */
 
 #include "ui_controller.hpp"
-#include "buttons.hpp"
-#include "cmsis_os.h"
-#include "main.h"
 #include "plant_profile.hpp"
 
 namespace ui {
@@ -14,6 +11,7 @@ namespace ui {
 namespace {
 constexpr uint32_t kMenuPollStepMs = 50u;
 constexpr uint32_t kMaxUiLoopIter  = 10000u; /* Bounded upper limit (Power of Ten Rule 2) */
+using domain::ports::ButtonId;
 } // namespace
 
 UiController::UiController(DisplayRenderer& renderer,
@@ -21,15 +19,19 @@ UiController::UiController(DisplayRenderer& renderer,
                            domain::SettingsStore& settings,
                            domain::PlantStatsTracker& stats,
                            domain::SensorService& sensors,
-                           bsp::SoilAdc& soil_adc,
-                           bsp::PowerControl& power)
+                           domain::ports::ISoilAdc& soil_adc,
+                           domain::ports::IPowerControl& power,
+                           domain::ports::IButtons& buttons,
+                           domain::ports::ISystemClock& clock)
     : renderer_(renderer),
       telemetry_(telemetry),
       settings_(settings),
       stats_(stats),
       sensors_(sensors),
       soil_adc_(soil_adc),
-      power_(power) {}
+      power_(power),
+      buttons_(buttons),
+      clock_(clock) {}
 
 void UiController::showHome() {
     last_watering_phase_ = domain::WateringPhase::Idle;
@@ -87,41 +89,41 @@ bool UiController::runDetailsScreen() {
     renderer_.renderDetailsScreen(volts, cents, snap.battery_pct, hours_ago);
     renderer_.flush();
 
-    const uint32_t opened_at = HAL_GetTick();
+    const uint32_t opened_at = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
-        if ((HAL_GetTick() - opened_at) > kInactivityTimeoutMs) {
+        if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
             return true;
         }
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::A) ||
-            bsp::Buttons::consumeClick(bsp::ButtonId::B) ||
-            bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
+        if (buttons_.consumeClick(ButtonId::A) ||
+            buttons_.consumeClick(ButtonId::B) ||
+            buttons_.consumeClick(ButtonId::C)) {
             return false;
         }
-        osDelay(kMenuPollStepMs);
+        clock_.delayMs(kMenuPollStepMs);
     }
     return true;
 }
 
 bool UiController::runLightLuxScreen() {
     uint32_t last_print = 0u;
-    const uint32_t opened_at = HAL_GetTick();
+    const uint32_t opened_at = clock_.nowMs();
 
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
-        if ((HAL_GetTick() - opened_at) > kInactivityTimeoutMs) {
+        if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
             return true;
         }
-        if ((last_print == 0u) || ((HAL_GetTick() - last_print) > 500u)) {
+        if ((last_print == 0u) || ((clock_.nowMs() - last_print) > 500u)) {
             const domain::TelemetrySnapshot snap = telemetry_.snapshot();
             renderer_.renderLightLuxScreen(snap.light_lux);
             renderer_.flush();
-            last_print = HAL_GetTick();
+            last_print = clock_.nowMs();
         }
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::A) ||
-            bsp::Buttons::consumeClick(bsp::ButtonId::B) ||
-            bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
+        if (buttons_.consumeClick(ButtonId::A) ||
+            buttons_.consumeClick(ButtonId::B) ||
+            buttons_.consumeClick(ButtonId::C)) {
             return false;
         }
-        osDelay(kMenuPollStepMs);
+        clock_.delayMs(kMenuPollStepMs);
     }
     return true;
 }
@@ -133,35 +135,35 @@ bool UiController::runDataScreen() {
     renderer_.renderDataScreen(eval.ready, eval.light_status, eval.temp_status, eval.hum_status);
     renderer_.flush();
 
-    const uint32_t opened_at = HAL_GetTick();
+    const uint32_t opened_at = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
-        if ((HAL_GetTick() - opened_at) > kInactivityTimeoutMs) {
+        if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
             return true;
         }
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::A) ||
-            bsp::Buttons::consumeClick(bsp::ButtonId::B)) {
+        if (buttons_.consumeClick(ButtonId::A) ||
+            buttons_.consumeClick(ButtonId::B)) {
             return false;
         }
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
+        if (buttons_.consumeClick(ButtonId::C)) {
             return runLightLuxScreen();
         }
-        osDelay(kMenuPollStepMs);
+        clock_.delayMs(kMenuPollStepMs);
     }
     return true;
 }
 
 bool UiController::measureCalibrationStep(const char* prompt_line1, uint16_t& out_raw) {
-    const uint32_t step_start = HAL_GetTick();
+    const uint32_t step_start = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
-        if ((HAL_GetTick() - step_start) > kCalibTimeoutMs) {
+        if ((clock_.nowMs() - step_start) > kCalibTimeoutMs) {
             return false;
         }
         const uint16_t raw = sensors_.readSoilRaw();
         renderer_.renderCalibrationStep(prompt_line1, raw);
         renderer_.flush();
 
-        osDelay(80u);
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::C)) {
+        clock_.delayMs(80u);
+        if (buttons_.consumeClick(ButtonId::C)) {
             out_raw = raw;
             return true;
         }
@@ -178,7 +180,7 @@ bool UiController::runCalibration(domain::UserSettings& draft) {
 
     bool ok = measureCalibrationStep("Calib: DRY soil", dry_raw);
     if (ok) {
-        osDelay(200u);
+        clock_.delayMs(200u);
         ok = measureCalibrationStep("Calib: WET soil", wet_raw);
     }
 
@@ -193,7 +195,7 @@ bool UiController::runCalibration(domain::UserSettings& draft) {
         renderer_.renderMessageScreen("Calibration", "Calibration", "cancelled");
     }
     renderer_.flush();
-    osDelay(2000u);
+    clock_.delayMs(2000u);
     return !ok;
 }
 
@@ -201,18 +203,18 @@ bool UiController::askCalibration(domain::UserSettings& draft) {
     renderer_.renderCalibrationPrompt();
     renderer_.flush();
 
-    const uint32_t asked_at = HAL_GetTick();
+    const uint32_t asked_at = clock_.nowMs();
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
-        if ((HAL_GetTick() - asked_at) > kInactivityTimeoutMs) {
+        if ((clock_.nowMs() - asked_at) > kInactivityTimeoutMs) {
             return true;
         }
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::A)) {
+        if (buttons_.consumeClick(ButtonId::A)) {
             return runCalibration(draft);
         }
-        if (bsp::Buttons::consumeClick(bsp::ButtonId::B)) {
+        if (buttons_.consumeClick(ButtonId::B)) {
             return false;
         }
-        osDelay(kMenuPollStepMs);
+        clock_.delayMs(kMenuPollStepMs);
     }
     return true;
 }
@@ -225,7 +227,7 @@ void UiController::persistSettings(const domain::UserSettings& draft) {
 
 bool UiController::runSettingsMenu() {
     power_.sensorsPowerDown();
-    osDelay(300u);
+    clock_.delayMs(300u);
 
     domain::UserSettings draft = settings_.get();
     bool edit_mode = false;
@@ -234,10 +236,10 @@ bool UiController::runSettingsMenu() {
     bool timed_out = false;
     bool needs_redraw = true;
 
-    uint32_t last_input = HAL_GetTick();
+    uint32_t last_input = clock_.nowMs();
 
     for (uint32_t iter = 0u; iter < kMaxUiLoopIter; ++iter) {
-        if ((HAL_GetTick() - last_input) > kInactivityTimeoutMs) {
+        if ((clock_.nowMs() - last_input) > kInactivityTimeoutMs) {
             persistSettings(draft);
             timed_out = true;
             break;
@@ -253,7 +255,7 @@ bool UiController::runSettingsMenu() {
             needs_redraw = false;
         }
 
-        if (bsp::Buttons::isPressed(bsp::ButtonId::A)) {
+        if (buttons_.isPressed(ButtonId::A)) {
             if (edit_mode) {
                 if (selected == 0u) { calib_trigger = !calib_trigger; }
                 else if ((selected == 1u) && (draft.watering_point < domain::UserSettings::kMaxWateringPoint)) { draft.watering_point++; }
@@ -261,12 +263,12 @@ bool UiController::runSettingsMenu() {
             } else if (selected > 0u) {
                 selected--;
             }
-            last_input = HAL_GetTick();
+            last_input = clock_.nowMs();
             needs_redraw = true;
-            osDelay(150u);
+            clock_.delayMs(150u);
         }
 
-        if (bsp::Buttons::isPressed(bsp::ButtonId::B)) {
+        if (buttons_.isPressed(ButtonId::B)) {
             if (edit_mode) {
                 if (selected == 0u) { calib_trigger = !calib_trigger; }
                 else if ((selected == 1u) && (draft.watering_point > 0u)) { draft.watering_point--; }
@@ -274,23 +276,23 @@ bool UiController::runSettingsMenu() {
             } else if (selected < 2u) {
                 selected++;
             }
-            last_input = HAL_GetTick();
+            last_input = clock_.nowMs();
             needs_redraw = true;
-            osDelay(150u);
+            clock_.delayMs(150u);
         }
 
-        if (bsp::Buttons::isPressed(bsp::ButtonId::C)) {
-            const uint32_t hold_ms = bsp::Buttons::measureHoldMs(bsp::ButtonId::C, 2000u);
-            last_input = HAL_GetTick();
+        if (buttons_.isPressed(ButtonId::C)) {
+            const uint32_t hold_ms = buttons_.measureHoldMs(ButtonId::C, 2000u);
+            last_input = clock_.nowMs();
             if (hold_ms >= 1000u) {
                 persistSettings(draft);
-                bsp::Buttons::waitRelease(bsp::ButtonId::C);
-                osDelay(50u);
+                buttons_.waitRelease(ButtonId::C);
+                clock_.delayMs(50u);
                 break;
             } else if (hold_ms > 30u) {
                 edit_mode = !edit_mode;
                 needs_redraw = true;
-                osDelay(150u);
+                clock_.delayMs(150u);
             }
         }
 
@@ -303,11 +305,11 @@ bool UiController::runSettingsMenu() {
                 timed_out = true;
                 break;
             }
-            last_input = HAL_GetTick();
+            last_input = clock_.nowMs();
             needs_redraw = true;
         }
 
-        osDelay(20u);
+        clock_.delayMs(20u);
     }
 
     power_.sensorsPowerUp();

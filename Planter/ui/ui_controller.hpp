@@ -9,10 +9,12 @@
 #include <cstdint>
 #include "display_renderer.hpp"
 #include "plant_stats.hpp"
-#include "power_control.hpp"
+#include "ports/i_buttons.hpp"
+#include "ports/i_power_control.hpp"
+#include "ports/i_soil_adc.hpp"
+#include "ports/i_system_clock.hpp"
 #include "sensor_service.hpp"
 #include "settings.hpp"
-#include "soil_adc.hpp"
 #include "telemetry_store.hpp"
 #include "watering_controller.hpp"
 
@@ -31,8 +33,10 @@ public:
                  domain::SettingsStore& settings,
                  domain::PlantStatsTracker& stats,
                  domain::SensorService& sensors,
-                 bsp::SoilAdc& soil_adc,
-                 bsp::PowerControl& power);
+                 domain::ports::ISoilAdc& soil_adc,
+                 domain::ports::IPowerControl& power,
+                 domain::ports::IButtons& buttons,
+                 domain::ports::ISystemClock& clock);
 
     /** @brief Draw the initial Home screen frame. */
     void showHome();
@@ -79,8 +83,10 @@ private:
     domain::SettingsStore& settings_;
     domain::PlantStatsTracker& stats_;
     domain::SensorService& sensors_;
-    bsp::SoilAdc& soil_adc_;
-    bsp::PowerControl& power_;
+    domain::ports::ISoilAdc& soil_adc_;
+    domain::ports::IPowerControl& power_;
+    domain::ports::IButtons& buttons_;
+    domain::ports::ISystemClock& clock_;
     domain::WateringPhase last_watering_phase_{domain::WateringPhase::Idle};
 };
 

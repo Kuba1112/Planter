@@ -57,12 +57,12 @@ void UserSettings::sanitizeCalibration() {
     }
 }
 
-SettingsStore::SettingsStore(const bsp::FlashStorage& flash, rtos::Mutex& mutex)
+SettingsStore::SettingsStore(const ports::IFlashStorage& flash, rtos::Mutex& mutex)
     : flash_(flash), mutex_(mutex) {}
 
 void SettingsStore::load(uint32_t current_rtc) {
     rtos::LockGuard lock(mutex_);
-    bsp::PersistedRecord rec{};
+    ports::PersistedRecord rec{};
     if (flash_.load(rec)) {
         settings_.calib_min = rec.calib_min;
         settings_.calib_max = rec.calib_max;
@@ -88,7 +88,7 @@ UserSettings SettingsStore::get() const {
 }
 
 bool SettingsStore::persistLocked() const {
-    bsp::PersistedRecord rec{};
+    ports::PersistedRecord rec{};
     rec.calib_min = settings_.calib_min;
     rec.calib_max = settings_.calib_max;
     rec.watering_point = settings_.watering_point;

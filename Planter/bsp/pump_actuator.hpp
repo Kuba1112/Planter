@@ -8,25 +8,26 @@
 
 #include <cstdint>
 #include "main.h"
+#include "ports/i_pump_actuator.hpp"
 
 namespace bsp {
 
 /**
  * @brief Controls the PWM-driven water pump with soft-start to prevent voltage brownouts.
  */
-class PumpActuator {
+class PumpActuator final : public domain::ports::IPumpActuator {
 public:
     PumpActuator(TIM_HandleTypeDef* htim, uint32_t channel);
 
     /**
      * @brief Ramp PWM duty cycle from 0 to 100% (999) in small steps.
      */
-    void softStart();
+    void softStart() override;
 
     /**
      * @brief Immediately set PWM duty to 0 and stop the timer channel.
      */
-    void stop();
+    void stop() override;
 
 private:
     TIM_HandleTypeDef* htim_;

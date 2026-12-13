@@ -9,6 +9,7 @@
 #include <cstdint>
 #include "battery_adc.hpp"
 #include "ble_uart.hpp"
+#include "buttons.hpp"
 #include "bthome_service.hpp"
 #include "cmsis_os.h"
 #include "display_renderer.hpp"
@@ -25,6 +26,7 @@
 #include "sht4x_adapter.h"
 #include "sht4x_proxy.h"
 #include "soil_adc.hpp"
+#include "stm32_clock.hpp"
 #include "stm32_i2c_bus.hpp"
 #include "system_coordinator.hpp"
 #include "task_flags.hpp"
@@ -103,6 +105,8 @@ private:
     bsp::PumpActuator pump_;
     bsp::FlashStorage flash_{};
     bsp::BleUart ble_uart_;
+    bsp::Stm32Buttons buttons_{};
+    bsp::Stm32Clock clock_{};
 
     /* C Driver layer (Hardware Proxies + Virtual API Adapters) */
     struct sht4x_proxy sht4x_proxy_{};

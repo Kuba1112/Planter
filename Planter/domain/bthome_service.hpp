@@ -6,9 +6,11 @@
 #ifndef PLANTER_DOMAIN_BTHOME_SERVICE_HPP_
 #define PLANTER_DOMAIN_BTHOME_SERVICE_HPP_
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include "ble_uart.hpp"
 #include "mutex.hpp"
+#include "ports/i_ble_transport.hpp"
 #include "settings.hpp"
 #include "telemetry_store.hpp"
 
@@ -21,9 +23,11 @@ class BthomeService {
 public:
     static constexpr uint32_t kCounterEpochStep = 1000u;
 
-    BthomeService(bsp::BleUart& uart,
+    BthomeService(ports::IBleTransport& uart,
                   SettingsStore& settings,
-                  rtos::Mutex& counter_mutex);
+                  rtos::Mutex& counter_mutex,
+                  const std::array<uint8_t, 16>& bindkey,
+                  const std::array<uint8_t, 6>& device_mac);
 
     /**
      * @brief Initialize BLE pins and restore monotonic counter from BKP registers / Flash epoch.
@@ -41,9 +45,11 @@ private:
     uint32_t nextCounter();
     static uint8_t crc8(const uint8_t* data, size_t len);
 
-    bsp::BleUart& uart_;
+    ports::IBleTransport& uart_;
     SettingsStore& settings_;
     rtos::Mutex& counter_mutex_;
+    std::array<uint8_t, 16> bindkey_;
+    std::array<uint8_t, 6> device_mac_;
     uint32_t counter_{0u};
     uint32_t flash_epoch_{0u};
 };

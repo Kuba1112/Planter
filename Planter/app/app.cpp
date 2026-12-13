@@ -4,6 +4,8 @@
  */
 
 #include "app.hpp"
+#include <array>
+#include "bthome_secrets.h"
 
 namespace app {
 
@@ -13,6 +15,9 @@ constexpr uint32_t kSamplePeriodS    = 600u;
 constexpr uint32_t kSleepCycleS      = 15u;
 constexpr uint32_t kAwakePollMs      = 2000u;
 constexpr uint32_t kBleBroadcastMs   = 15000u;
+
+constexpr std::array<uint8_t, 16> kBindkey   = BTHOME_BINDKEY_BYTES;
+constexpr std::array<uint8_t, 6>  kDeviceMac = {0xE8u, 0xE1u, 0xE2u, 0x01u, 0x02u, 0x03u};
 } // namespace
 
 App::App(I2C_HandleTypeDef* hi2c,
@@ -34,11 +39,12 @@ App::App(I2C_HandleTypeDef* hi2c,
                soil_adc_,
                battery_adc_,
                settings_,
-               telemetry_),
-      watering_(pump_, sensors_, settings_, power_),
-      bthome_(ble_uart_, settings_, ble_counter_mutex_),
+               telemetry_,
+               clock_),
+      watering_(pump_, sensors_, settings_, power_, clock_),
+      bthome_(ble_uart_, settings_, ble_counter_mutex_, kBindkey, kDeviceMac),
       renderer_(sh1106_adapter_as_display(&sh1106_adapter_)),
-      ui_(renderer_, telemetry_, settings_, stats_, sensors_, soil_adc_, power_) {}
+      ui_(renderer_, telemetry_, settings_, stats_, sensors_, soil_adc_, power_, buttons_, clock_) {}
 
 void App::earlyInit() {
     power_.configureUnusedPins();

@@ -8,15 +8,12 @@
 
 #include <cstdint>
 #include "main.h"
+#include "ports/i_buttons.hpp"
 
 namespace bsp {
 
 /** @brief Physical user buttons on the PlantCare board. */
-enum class ButtonId : uint8_t {
-    A = 0, /**< UP / Data screen */
-    B = 1, /**< DOWN / Details screen */
-    C = 2  /**< OK / Hold to exit Settings */
-};
+using ButtonId = domain::ports::ButtonId;
 
 /**
  * @brief Reads and debounces active-low GPIO buttons with bounded wait loops.
@@ -49,6 +46,19 @@ public:
 private:
     static GPIO_TypeDef* portOf(ButtonId btn);
     static uint16_t pinOf(ButtonId btn);
+};
+
+/** @brief Adapter exposing @ref Buttons via @ref domain::ports::IButtons. */
+class Stm32Buttons final : public domain::ports::IButtons {
+public:
+    bool isPressed(ButtonId btn) const override { return Buttons::isPressed(btn); }
+    bool consumeClick(ButtonId btn) override { return Buttons::consumeClick(btn); }
+    uint32_t measureHoldMs(ButtonId btn, uint32_t max_ms) override {
+        return Buttons::measureHoldMs(btn, max_ms);
+    }
+    void waitRelease(ButtonId btn, uint32_t max_ms = 3000u) override {
+        Buttons::waitRelease(btn, max_ms);
+    }
 };
 
 } // namespace bsp

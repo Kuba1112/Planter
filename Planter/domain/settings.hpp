@@ -7,8 +7,8 @@
 #define PLANTER_DOMAIN_SETTINGS_HPP_
 
 #include <cstdint>
-#include "flash_storage.hpp"
 #include "mutex.hpp"
+#include "ports/i_flash_storage.hpp"
 
 namespace domain {
 
@@ -42,7 +42,7 @@ struct UserSettings {
  */
 class SettingsStore {
 public:
-    SettingsStore(const bsp::FlashStorage& flash, rtos::Mutex& mutex);
+    SettingsStore(const ports::IFlashStorage& flash, rtos::Mutex& mutex);
 
     /** @brief Load settings from Flash (falling back to defaults + @p current_rtc if erased). */
     void load(uint32_t current_rtc);
@@ -65,7 +65,7 @@ public:
 private:
     bool persistLocked() const;
 
-    const bsp::FlashStorage& flash_;
+    const ports::IFlashStorage& flash_;
     rtos::Mutex& mutex_;
     UserSettings settings_{};
     uint32_t ble_epoch_{0u};

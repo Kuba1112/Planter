@@ -1,0 +1,81 @@
+#include <gtest/gtest.h>
+
+#include <vector>
+
+#include "battery_adc.hpp"
+#include "fakes/fff_hal.hpp"
+
+namespace {
+
+uint32_t g_active_channel = 0u;
+uint32_t g_channel_sample_idx = 0u;
+
+HAL_StatusTypeDef configChannelTracker(ADC_HandleTypeDef*, ADC_ChannelConfTypeDef* cfg) {
+    g_active_channel = cfg->Channel;
+    g_channel_sample_idx = 0u;
+    return HAL_OK;
+}
+
+uint32_t adcValueByChannel(ADC_HandleTypeDef*) {
+    const uint32_t idx = g_channel_sample_idx++;
+    // First conversion after channel switch must be discarded by BatteryAdc!
+    if (idx == 0u) {
+        return 4095u; // Garbage spike on first sample
+    }
+    if (g_active_channel == ADC_CHANNEL_VREFINT) {
+        return 1489u; // ~1.20 V when VDDA = 3.30 V
+    }
+    if (g_active_channel == ADC_CHANNEL_2) {
+        return 2482u; // ~2.00 V after 1M+1M divider => Vbat = 4.00 V (400 centiV)
+    }
+    return 0u;
+}
+
+class BatteryAdcTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        test_fakes::resetHalFakes();
+        g_active_channel = 0u;
+        g_channel_sample_idx = 0u;
+        hadc_.Instance = &adc_regs_;
+    }
+
+    ADC_TypeDef adc_regs_{};
+    ADC_HandleTypeDef hadc_{};
+};
+
+TEST_F(BatteryAdcTest, DiscardsFirstSampleComputesVrefCompensatedVoltageAndRestoresChannel) {
+    HAL_ADC_ConfigChannel_fake.custom_fake = configChannelTracker;
+    HAL_ADC_GetValue_fake.custom_fake = adcValueByChannel;
+
+    bsp::BatteryAdc battery(&hadc_);
+    const uint16_t centi_v = battery.readVoltageCentiV();
+
+    // (2482 * 240 + 744) / 1489 = 400 centiV (4.00 V)
+    EXPECT_EQ(centi_v, 400u);
+    // Must restore ADC to soil channel (ADC_CHANNEL_7) after measurement
+    EXPECT_EQ(g_active_channel, static_cast<uint32_t>(ADC_CHANNEL_7));
+    // 2 channels * (1 discarded + 32 averaged) = 66 conversions
+    EXPECT_EQ(HAL_ADC_Start_fake.call_count, 66u);
+}
+
+TEST_F(BatteryAdcTest, ReturnsZeroOnNullHandleOrZeroVref) {
+    bsp::BatteryAdc null_battery(nullptr);
+    EXPECT_EQ(null_battery.readVoltageCentiV(), 0u);
+
+    HAL_ADC_GetValue_fake.return_val = 0u;
+    bsp::BatteryAdc battery(&hadc_);
+    EXPECT_EQ(battery.readVoltageCentiV(), 0u);
+}
+
+TEST_F(BatteryAdcTest, LipoSocLutInterpolationAndClamping) {
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(425u), 100u);
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(418u), 100u);
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(400u), 80u);
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(385u), 55u); // midpoint between 3800(45%) and 3900(65%)
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(370u), 20u);
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(330u), 0u);
+    EXPECT_EQ(bsp::BatteryAdc::convertVoltageToPercent(290u), 0u);
+}
+
+} // namespace

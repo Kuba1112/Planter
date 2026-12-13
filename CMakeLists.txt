@@ -7,12 +7,68 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 # Project definition
 project(PlantCareFinal)
 
-# Enable CMake support for ASM, C, and C++ languages
-enable_language(C CXX ASM)
+# Option to build host unit tests (GoogleTest + FFF + GoogleMock) instead of STM32 firmware
+option(PLANTER_BUILD_TESTS "Build host unit tests instead of STM32 firmware" OFF)
+option(PLANTER_ENABLE_SANITIZERS "Enable ASan/UBSan on supported host toolchains" OFF)
+option(PLANTER_ENABLE_COVERAGE "Enable gcov coverage flags for host tests" OFF)
+
+# Enable CMake support for C and C++ (ASM only needed for STM32 startup)
+enable_language(C CXX)
+if(NOT PLANTER_BUILD_TESTS)
+  enable_language(ASM)
+endif()
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Shared compile options propagated to all portable libraries
+add_library(planter_build_options INTERFACE)
+
+if(PLANTER_BUILD_TESTS)
+  target_compile_options(planter_build_options INTERFACE
+    -Wall
+    -Wextra
+    -Wshadow
+  )
+  if(PLANTER_ENABLE_SANITIZERS)
+    target_compile_options(planter_build_options INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(planter_build_options INTERFACE -fsanitize=address,undefined)
+  endif()
+  if(PLANTER_ENABLE_COVERAGE)
+    target_compile_options(planter_build_options INTERFACE --coverage -O0 -g)
+    target_link_options(planter_build_options INTERFACE --coverage)
+  endif()
+else()
+  target_compile_options(planter_build_options INTERFACE
+    $<$<COMPILE_LANGUAGE:C>:${CUBE_CMAKE_C_FLAGS}>
+    $<$<COMPILE_LANGUAGE:CXX>:${CUBE_CMAKE_CXX_FLAGS}>
+    -Os
+    $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>
+  )
+endif()
+
+# Portable C/C++ libraries shared between STM32 firmware and host unit tests
+add_subdirectory(PlanterDrivers)
+add_subdirectory(Planter/Crypto)
+add_subdirectory(Planter/rtos)
+add_subdirectory(Planter/domain)
+add_subdirectory(Planter/ui)
+
+if(PLANTER_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+  return()
+endif()
+
+# ---------------------------------------------------------------------------------
+# STM32F103 Firmware Build
+# ---------------------------------------------------------------------------------
 set(BUILD_UNIT_0_NAME PlantCareFinal)
 
 # Create an executable object type
@@ -88,18 +144,6 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c
   Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
 
-  # Hardware Drivers: Proxy + Adapter + Virtual API (C)
-  PlanterDrivers/SHT4x/sht4x_proxy.c
-  PlanterDrivers/SHT4x/sht4x_adapter.c
-  PlanterDrivers/TSL25911/tsl25911_proxy.c
-  PlanterDrivers/TSL25911/tsl25911_adapter.c
-  PlanterDrivers/SH1106/sh1106_proxy.c
-  PlanterDrivers/SH1106/sh1106_adapter.c
-
-  # Crypto (C)
-  Planter/Crypto/aes.c
-  Planter/Crypto/aes_ccm.c
-
   # BSP layer (C++)
   Planter/bsp/stm32_i2c_bus.cpp
   Planter/bsp/power_control.cpp
@@ -109,18 +153,6 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Planter/bsp/flash_storage.cpp
   Planter/bsp/ble_uart.cpp
   Planter/bsp/buttons.cpp
-
-  # Domain layer (C++)
-  Planter/domain/plant_stats.cpp
-  Planter/domain/settings.cpp
-  Planter/domain/telemetry_store.cpp
-  Planter/domain/sensor_service.cpp
-  Planter/domain/watering_controller.cpp
-  Planter/domain/bthome_service.cpp
-
-  # UI layer (C++)
-  Planter/ui/display_renderer.cpp
-  Planter/ui/ui_controller.cpp
 
   # Application composition & C bridge (C++)
   Planter/app/app.cpp
@@ -134,14 +166,7 @@ target_include_directories(${BUILD_UNIT_0_NAME} PRIVATE
   Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2
   Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3
 
-  # Driver layer includes
-  PlanterDrivers/common
-  PlanterDrivers/SHT4x
-  PlanterDrivers/TSL25911
-  PlanterDrivers/SH1106
-
   # Application layer includes
-  Planter/Crypto
   Planter/rtos
   Planter/bsp
   Planter/domain
@@ -149,5 +174,12 @@ target_include_directories(${BUILD_UNIT_0_NAME} PRIVATE
   Planter/app
 )
 
-# Link math library
-target_link_libraries(${BUILD_UNIT_0_NAME} PRIVATE m)
+# Link portable libraries & math library
+target_link_libraries(${BUILD_UNIT_0_NAME} PRIVATE
+  planter_drivers
+  planter_crypto
+  planter_rtos
+  planter_domain
+  planter_ui
+  m
+)

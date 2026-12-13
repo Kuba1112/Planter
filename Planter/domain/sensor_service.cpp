@@ -5,22 +5,23 @@
 
 #include "sensor_service.hpp"
 #include <array>
-#include "cmsis_os.h"
 
 namespace domain {
 
 SensorService::SensorService(struct air_sensor* air,
                              struct light_sensor* light,
-                             bsp::SoilAdc& soil_adc,
-                             bsp::BatteryAdc& battery_adc,
+                             ports::ISoilAdc& soil_adc,
+                             ports::IBatteryAdc& battery_adc,
                              const SettingsStore& settings,
-                             TelemetryStore& telemetry)
+                             TelemetryStore& telemetry,
+                             ports::ISystemClock& clock)
     : air_(air),
       light_(light),
       soil_adc_(soil_adc),
       battery_adc_(battery_adc),
       settings_(settings),
-      telemetry_(telemetry) {}
+      telemetry_(telemetry),
+      clock_(clock) {}
 
 uint32_t SensorService::median3(uint32_t a, uint32_t b, uint32_t c) {
     if (a > b) { const uint32_t t = a; a = b; b = t; }
@@ -35,7 +36,7 @@ bool SensorService::sampleAir() {
         return false;
     }
     if (wait_ms > 0u) {
-        osDelay(wait_ms);
+        clock_.delayMs(wait_ms);
     }
 
     struct air_sensor_data data{};
@@ -56,7 +57,7 @@ bool SensorService::sampleLightMedian() {
             return false;
         }
         if (wait_ms > 0u) {
-            osDelay(wait_ms);
+            clock_.delayMs(wait_ms);
         }
 
         struct light_sensor_data data{};
@@ -84,7 +85,7 @@ uint16_t SensorService::readSoilRaw() {
 
 uint8_t SensorService::sampleBattery() {
     const uint16_t centi_v = battery_adc_.readVoltageCentiV();
-    const uint8_t pct = bsp::BatteryAdc::voltageToPercent(centi_v);
+    const uint8_t pct = battery_adc_.voltageToPercent(centi_v);
     telemetry_.updateBattery(centi_v, pct);
     return pct;
 }

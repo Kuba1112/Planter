@@ -1,22 +1,25 @@
 /**
  * @file mutex.hpp
- * @brief Lightweight RAII Mutex and LockGuard wrappers over CMSIS-RTOS v2.
+ * @brief Lightweight RAII Mutex, LockGuard, and CriticalSection wrappers.
+ *
+ * Platform-specific implementations reside in rtos/stm32/mutex.cpp (CMSIS-RTOS v2
+ * + Cortex-M PRIMASK) and rtos/host/mutex.cpp (host unit tests).
  */
 
 #ifndef PLANTER_RTOS_MUTEX_HPP_
 #define PLANTER_RTOS_MUTEX_HPP_
 
 #include <cstdint>
-#include "cmsis_os.h"
-#include "stm32f1xx.h"
 
 namespace rtos {
 
 /**
- * @brief Non-copyable wrapper around a CMSIS-RTOS v2 mutex handle.
+ * @brief Non-copyable wrapper around a platform mutex handle.
  */
 class Mutex {
 public:
+    static constexpr uint32_t kWaitForever = 0xFFFFFFFFu;
+
     Mutex() = default;
     Mutex(const Mutex&) = delete;
     Mutex& operator=(const Mutex&) = delete;
@@ -25,36 +28,22 @@ public:
      * @brief Create the underlying RTOS mutex (call after osKernelInitialize).
      * @return true if mutex creation succeeded.
      */
-    bool init() {
-        if (handle_ == nullptr) {
-            handle_ = osMutexNew(nullptr);
-        }
-        return handle_ != nullptr;
-    }
+    bool init();
 
     /**
      * @brief Acquire the mutex (must not be called from ISR).
-     * @param timeout_ms Timeout in ticks/ms (default: osWaitForever).
+     * @param timeout_ms Timeout in ticks/ms (default: kWaitForever).
      * @return true if acquired (or if scheduler is not running yet).
      */
-    bool lock(uint32_t timeout_ms = osWaitForever) {
-        if (handle_ == nullptr) {
-            return true;
-        }
-        return osMutexAcquire(handle_, timeout_ms) == osOK;
-    }
+    bool lock(uint32_t timeout_ms = kWaitForever);
 
     /**
      * @brief Release the previously acquired mutex.
      */
-    void unlock() {
-        if (handle_ != nullptr) {
-            (void)osMutexRelease(handle_);
-        }
-    }
+    void unlock();
 
 private:
-    osMutexId_t handle_{nullptr};
+    void* handle_{nullptr};
 };
 
 /**
@@ -62,7 +51,7 @@ private:
  */
 class LockGuard {
 public:
-    explicit LockGuard(Mutex& mutex, uint32_t timeout_ms = osWaitForever)
+    explicit LockGuard(Mutex& mutex, uint32_t timeout_ms = Mutex::kWaitForever)
         : mutex_(mutex), locked_(mutex_.lock(timeout_ms)) {}
 
     ~LockGuard() {
@@ -83,23 +72,18 @@ private:
 };
 
 /**
- * @brief RAII critical section saving and restoring PRIMASK (safe for nested calls).
+ * @brief RAII critical section saving and restoring interrupt state (safe for nested calls).
  */
 class CriticalSection {
 public:
-    CriticalSection() : primask_(__get_PRIMASK()) {
-        __disable_irq();
-    }
-
-    ~CriticalSection() {
-        __set_PRIMASK(primask_);
-    }
+    CriticalSection();
+    ~CriticalSection();
 
     CriticalSection(const CriticalSection&) = delete;
     CriticalSection& operator=(const CriticalSection&) = delete;
 
 private:
-    uint32_t primask_;
+    uint32_t primask_{0u};
 };
 
 } // namespace rtos

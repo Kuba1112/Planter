@@ -1,0 +1,65 @@
+name: Firmware & Host Tests CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  host-tests:
+    name: Host Unit Tests (GTest + FFF + ASan/UBSan + Coverage)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build & coverage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ gcovr
+
+      - name: Configure HostTestsSanitized
+        run: cmake --preset HostTestsSanitized
+
+      - name: Build HostTestsSanitized
+        run: cmake --build --preset HostTestsSanitized
+
+      - name: Run CTest
+        run: ctest --preset HostTestsSanitized --output-on-failure
+
+      - name: Generate coverage summary
+        run: |
+          gcovr --root . \
+            --filter 'PlanterDrivers/.*' \
+            --filter 'Planter/Crypto/.*' \
+            --filter 'Planter/domain/.*' \
+            --filter 'Planter/ui/.*' \
+            --filter 'Planter/bsp/.*' \
+            --print-summary
+
+  stm32-firmware:
+    name: STM32F103 Cross-Compile (Release & Debug)
+    runs-on: ubuntu-latest
+    env:
+      # Non-secret dummy bindkey for CI verification builds only
+      BTHOME_BINDKEY: "00112233445566778899aabbccddeeff"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ARM GCC toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-arm-none-eabi binutils-arm-none-eabi
+
+      - name: Build STM32 Release
+        run: |
+          cmake --preset Release
+          cmake --build --preset Release
+          arm-none-eabi-size build/Release/PlantCareFinal.elf
+
+      - name: Build STM32 Debug
+        run: |
+          cmake --preset Debug
+          cmake --build --preset Debug
+          arm-none-eabi-size build/Debug/PlantCareFinal.elf

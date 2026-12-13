@@ -8,10 +8,11 @@
 
 #include <cstdint>
 #include "air_sensor.h"
-#include "battery_adc.hpp"
 #include "light_sensor.h"
+#include "ports/i_battery_adc.hpp"
+#include "ports/i_soil_adc.hpp"
+#include "ports/i_system_clock.hpp"
 #include "settings.hpp"
-#include "soil_adc.hpp"
 #include "telemetry_store.hpp"
 
 namespace domain {
@@ -23,12 +24,13 @@ class SensorService {
 public:
     SensorService(struct air_sensor* air,
                   struct light_sensor* light,
-                  bsp::SoilAdc& soil_adc,
-                  bsp::BatteryAdc& battery_adc,
+                  ports::ISoilAdc& soil_adc,
+                  ports::IBatteryAdc& battery_adc,
                   const SettingsStore& settings,
-                  TelemetryStore& telemetry);
+                  TelemetryStore& telemetry,
+                  ports::ISystemClock& clock);
 
-    /** @brief Perform non-blocking air measurement (start + osDelay + read) and store result. */
+    /** @brief Perform non-blocking air measurement (start + delay + read) and store result. */
     bool sampleAir();
 
     /** @brief Take 3 light samples, apply a 3-point median filter, and store result. */
@@ -48,10 +50,11 @@ private:
 
     struct air_sensor* air_;
     struct light_sensor* light_;
-    bsp::SoilAdc& soil_adc_;
-    bsp::BatteryAdc& battery_adc_;
+    ports::ISoilAdc& soil_adc_;
+    ports::IBatteryAdc& battery_adc_;
     const SettingsStore& settings_;
     TelemetryStore& telemetry_;
+    ports::ISystemClock& clock_;
 };
 
 } // namespace domain

@@ -7,8 +7,9 @@
 #define PLANTER_DOMAIN_WATERING_CONTROLLER_HPP_
 
 #include <cstdint>
-#include "power_control.hpp"
-#include "pump_actuator.hpp"
+#include "ports/i_power_control.hpp"
+#include "ports/i_pump_actuator.hpp"
+#include "ports/i_system_clock.hpp"
 #include "sensor_service.hpp"
 #include "settings.hpp"
 
@@ -30,10 +31,11 @@ public:
     static constexpr uint8_t  kTargetMoisturePct = 90u;
     static constexpr uint32_t kStabilizationTimeS = 10u;
 
-    WateringController(bsp::PumpActuator& pump,
+    WateringController(ports::IPumpActuator& pump,
                        SensorService& sensors,
                        SettingsStore& settings,
-                       bsp::PowerControl& power);
+                       ports::IPowerControl& power,
+                       ports::ISystemClock& clock);
 
     /**
      * @brief Execute the full watering procedure until soil reaches target moisture or max attempts.
@@ -46,10 +48,11 @@ public:
 private:
     void runSoakingWait();
 
-    bsp::PumpActuator& pump_;
+    ports::IPumpActuator& pump_;
     SensorService& sensors_;
     SettingsStore& settings_;
-    bsp::PowerControl& power_;
+    ports::IPowerControl& power_;
+    ports::ISystemClock& clock_;
     volatile WateringPhase phase_{WateringPhase::Idle};
 };
 

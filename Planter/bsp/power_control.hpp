@@ -8,13 +8,14 @@
 
 #include <cstdint>
 #include "main.h"
+#include "ports/i_power_control.hpp"
 
 namespace bsp {
 
 /**
  * @brief Controls sensor power rail, RTC timekeeping, and STM32 STOP sleep mode.
  */
-class PowerControl {
+class PowerControl final : public domain::ports::IPowerControl {
 public:
     /**
      * @brief Construct power controller bound to MCU RTC, ADC, and sensor power GPIO.
@@ -28,13 +29,13 @@ public:
     void configureUnusedPins();
 
     /** @brief Enable sensor power rail, wait 100 ms for settling, and calibrate ADC. */
-    void sensorsPowerUp();
+    void sensorsPowerUp() override;
 
     /** @brief Stop ADC conversions and disable sensor power rail. */
-    void sensorsPowerDown();
+    void sensorsPowerDown() override;
 
     /** @return Synchronized 32-bit RTC counter value in seconds. */
-    uint32_t rtcCounter() const;
+    uint32_t rtcCounter() const override;
 
     /**
      * @brief Enter STM32 STOP mode with low-power regulator for @p seconds_to_sleep.
