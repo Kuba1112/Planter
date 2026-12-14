@@ -223,4 +223,23 @@ TEST_F(UiControllerTest, DetailsScreenOpensDiagnosticsOnButtonCAndExitsOnButtonP
     EXPECT_FALSE(disp_.writes().empty());
 }
 
+TEST_F(UiControllerTest, RefreshHomeSkipsRedundantFlushWhenTelemetryUnchanged) {
+    telemetry_.updateAir(2350, 55u);
+    telemetry_.updateSoil(2500u, 50u);
+    telemetry_.updateBattery(390u, 65u);
+
+    ui_.showHome();
+    ASSERT_FALSE(disp_.writes().empty());
+
+    // Calling refreshHome() with identical state must not issue any I2C display writes
+    disp_.clearCapturedWrites();
+    ui_.refreshHome();
+    EXPECT_TRUE(disp_.writes().empty());
+
+    // Changing any displayed value invalidates cache and flushes again
+    telemetry_.updateAir(2400, 55u);
+    ui_.refreshHome();
+    EXPECT_FALSE(disp_.writes().empty());
+}
+
 } // namespace

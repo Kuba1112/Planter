@@ -30,6 +30,8 @@ DECLARE_FAKE_VALUE_FUNC(uint32_t, HAL_RTCEx_BKUPRead, RTC_HandleTypeDef*, uint32
 DECLARE_FAKE_VOID_FUNC(HAL_RTCEx_BKUPWrite, RTC_HandleTypeDef*, uint32_t, uint32_t);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Transmit_DMA, UART_HandleTypeDef*, const uint8_t*, uint16_t);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Receive, UART_HandleTypeDef*, uint8_t*, uint16_t, uint32_t);
+DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Receive_IT, UART_HandleTypeDef*, uint8_t*, uint16_t);
+DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_AbortReceive, UART_HandleTypeDef*);
 
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Init, I2C_HandleTypeDef*);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_DeInit, I2C_HandleTypeDef*);
@@ -48,6 +50,10 @@ DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_FLASH_Program, uint32_t, uintptr_
 
 DECLARE_FAKE_VALUE_FUNC(uint32_t, HAL_GetTick);
 DECLARE_FAKE_VALUE_FUNC(osStatus_t, osDelay, uint32_t);
+DECLARE_FAKE_VALUE_FUNC(osThreadId_t, osThreadGetId);
+DECLARE_FAKE_VALUE_FUNC(uint32_t, osThreadFlagsSet, osThreadId_t, uint32_t);
+DECLARE_FAKE_VALUE_FUNC(uint32_t, osThreadFlagsClear, uint32_t);
+DECLARE_FAKE_VALUE_FUNC(uint32_t, osThreadFlagsWait, uint32_t, uint32_t, uint32_t);
 DECLARE_FAKE_VALUE_FUNC(uint8_t, Safety_IsBrownoutActive);
 
 #ifdef __cplusplus

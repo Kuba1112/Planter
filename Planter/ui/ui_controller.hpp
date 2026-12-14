@@ -103,6 +103,16 @@ private:
     DiagnosticsProvider diagnostics_provider_{nullptr};
     void* diagnostics_ctx_{nullptr};
     domain::WateringPhase last_watering_phase_{domain::WateringPhase::Idle};
+
+    struct HomeCache {
+        bool valid{false};
+        uint8_t plant_index{0u};
+        uint8_t battery_pct{0u};
+        int32_t temp_c_x100{0};
+        uint8_t air_hum_pct{0u};
+        uint8_t soil_hum_pct{0u};
+        uint8_t watering_point{0u};
+    } home_cache_{};
 };
 
 } // namespace ui

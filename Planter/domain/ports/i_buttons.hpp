@@ -20,7 +20,10 @@ enum class ButtonId : uint8_t {
 /** @brief Abstract debounced button reader interface. */
 class IButtons {
 public:
-    virtual ~IButtons() = default;
+protected:
+    ~IButtons() = default;
+
+public:
 
     virtual bool isPressed(ButtonId btn) const = 0;
     virtual bool consumeClick(ButtonId btn) = 0;

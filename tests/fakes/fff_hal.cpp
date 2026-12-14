@@ -8,6 +8,7 @@ GPIO_TypeDef g_stub_gpioc{};
 GPIO_TypeDef g_stub_gpiod{};
 RTC_TypeDef g_stub_rtc{};
 SysTick_Type g_stub_systick{};
+PWR_TypeDef g_stub_pwr{};
 
 DEFINE_FAKE_VOID_FUNC(HAL_GPIO_Init, GPIO_TypeDef*, GPIO_InitTypeDef*);
 DEFINE_FAKE_VOID_FUNC(HAL_GPIO_WritePin, GPIO_TypeDef*, uint16_t, GPIO_PinState);
@@ -30,6 +31,8 @@ DEFINE_FAKE_VALUE_FUNC(uint32_t, HAL_RTCEx_BKUPRead, RTC_HandleTypeDef*, uint32_
 DEFINE_FAKE_VOID_FUNC(HAL_RTCEx_BKUPWrite, RTC_HandleTypeDef*, uint32_t, uint32_t);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Transmit_DMA, UART_HandleTypeDef*, const uint8_t*, uint16_t);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Receive, UART_HandleTypeDef*, uint8_t*, uint16_t, uint32_t);
+DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Receive_IT, UART_HandleTypeDef*, uint8_t*, uint16_t);
+DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_AbortReceive, UART_HandleTypeDef*);
 
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Init, I2C_HandleTypeDef*);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_DeInit, I2C_HandleTypeDef*);
@@ -48,6 +51,10 @@ DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_FLASH_Program, uint32_t, uintptr_t
 
 DEFINE_FAKE_VALUE_FUNC(uint32_t, HAL_GetTick);
 DEFINE_FAKE_VALUE_FUNC(osStatus_t, osDelay, uint32_t);
+DEFINE_FAKE_VALUE_FUNC(osThreadId_t, osThreadGetId);
+DEFINE_FAKE_VALUE_FUNC(uint32_t, osThreadFlagsSet, osThreadId_t, uint32_t);
+DEFINE_FAKE_VALUE_FUNC(uint32_t, osThreadFlagsClear, uint32_t);
+DEFINE_FAKE_VALUE_FUNC(uint32_t, osThreadFlagsWait, uint32_t, uint32_t, uint32_t);
 DEFINE_FAKE_VALUE_FUNC(uint8_t, Safety_IsBrownoutActive);
 
 } // extern "C"
@@ -63,6 +70,8 @@ void resetHalFakes() {
     g_stub_rtc.CRL = RTC_CRL_RSF | RTC_CRL_RTOFF;
     g_stub_systick = SysTick_Type{};
     g_stub_systick.CTRL = SysTick_CTRL_TICKINT_Msk;
+    g_stub_pwr = PWR_TypeDef{};
+    g_stub_pwr.CR = PWR_CR_PVDE;
 
     RESET_FAKE(HAL_GPIO_Init);
     RESET_FAKE(HAL_GPIO_WritePin);
@@ -85,6 +94,8 @@ void resetHalFakes() {
     RESET_FAKE(HAL_RTCEx_BKUPWrite);
     RESET_FAKE(HAL_UART_Transmit_DMA);
     RESET_FAKE(HAL_UART_Receive);
+    RESET_FAKE(HAL_UART_Receive_IT);
+    RESET_FAKE(HAL_UART_AbortReceive);
 
     RESET_FAKE(HAL_I2C_Init);
     RESET_FAKE(HAL_I2C_DeInit);
@@ -103,6 +114,10 @@ void resetHalFakes() {
 
     RESET_FAKE(HAL_GetTick);
     RESET_FAKE(osDelay);
+    RESET_FAKE(osThreadGetId);
+    RESET_FAKE(osThreadFlagsSet);
+    RESET_FAKE(osThreadFlagsClear);
+    RESET_FAKE(osThreadFlagsWait);
     RESET_FAKE(Safety_IsBrownoutActive);
     FFF_RESET_HISTORY();
 
@@ -130,8 +145,11 @@ void resetHalFakes() {
     HAL_FLASH_Program_fake.return_val = HAL_OK;
     HAL_UART_Transmit_DMA_fake.return_val = HAL_OK;
     HAL_UART_Receive_fake.return_val = HAL_OK;
+    HAL_UART_Receive_IT_fake.return_val = HAL_OK;
+    HAL_UART_AbortReceive_fake.return_val = HAL_OK;
 
     osDelay_fake.return_val = osOK;
+    osThreadGetId_fake.return_val = nullptr;
     Safety_IsBrownoutActive_fake.return_val = 0u;
 }
 

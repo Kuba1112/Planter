@@ -23,6 +23,7 @@ public:
     static constexpr uint32_t kCalibPrl       = 3999u; /* 4000 LSI cycles per RTC tick (~100 ms) */
     static constexpr uint32_t kCalibTicks     = 2u;    /* 8000 LSI cycles total (~200 ms) */
     static constexpr uint32_t kCalibLsiCycles = (kCalibPrl + 1u) * kCalibTicks;
+    static constexpr uint32_t kSensorPowerSettleMs = 35u;
 
     /**
      * @brief Construct power controller bound to MCU RTC, ADC, and sensor power GPIO.
@@ -88,6 +89,7 @@ private:
     GPIO_TypeDef* sensor_pwr_port_;
     uint16_t sensor_pwr_pin_;
     volatile uint8_t sensor_power_refcount_{0u};
+    bool adc_calibrated_{false};
     uint32_t calibrated_lsi_hz_{kNominalLsiHz};
 };
 

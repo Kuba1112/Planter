@@ -62,6 +62,12 @@ public:
     /** @return Number of automatic RF_RST hard resets triggered since boot. */
     uint32_t resetCount() const { return reset_count_; }
 
+    /** @brief ISR hook called from HAL_UART_RxCpltCallback() when RX finishes. */
+    void onRxCompleteFromIsr();
+
+    /** @brief ISR hook called from HAL_UART_ErrorCallback() on framing/overrun error. */
+    void onRxErrorFromIsr();
+
 private:
     enum class TransactResult : uint8_t {
         Ok = 0,
@@ -71,6 +77,7 @@ private:
 
     void setUartEnabled(bool enable);
     void pulseWakeup();
+    bool receiveBytes(uint8_t* dst, uint16_t len, uint32_t timeout_ms);
     bool waitForReady(uint32_t timeout_ms);
     bool waitForTxComplete(uint32_t timeout_ms);
     bool receiveResponse(ble_bridge_frame_t& out_rsp, uint32_t timeout_ms);
@@ -90,6 +97,9 @@ private:
     uint8_t consecutive_failures_{0u};
     uint32_t tx_error_count_{0u};
     uint32_t reset_count_{0u};
+    volatile void* rx_waiter_{nullptr};
+    volatile bool rx_done_{false};
+    volatile bool rx_error_{false};
 };
 
 } // namespace bsp

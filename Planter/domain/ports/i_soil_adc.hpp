@@ -13,7 +13,10 @@ namespace domain::ports {
 /** @brief Abstract capacitive soil sensor ADC interface. */
 class ISoilAdc {
 public:
-    virtual ~ISoilAdc() = default;
+protected:
+    ~ISoilAdc() = default;
+
+public:
 
     virtual uint16_t readRawFiltered() = 0;
     virtual void setWatchdogThreshold(uint16_t htr) = 0;

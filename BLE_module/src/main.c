@@ -12,6 +12,7 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/watchdog.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <nrfx.h>
@@ -26,7 +27,9 @@
 #define WDT_TIMEOUT_MS        2000u
 #define UART_START_TIMEOUT_MS 350u
 #define UART_BYTE_TIMEOUT_MS  20u
-#define ADV_BURST_MS          150u
+#define BLE_ADV_INT_MIN       0x0020u /* 20 ms (32 * 0.625 ms) */
+#define BLE_ADV_INT_MAX       0x0028u /* 25 ms (40 * 0.625 ms) */
+#define ADV_BURST_MS          70u     /* 3 full 3-channel adv events at 20-25 ms interval */
 
 static const struct device *const uart_dev = DEVICE_DT_GET(DT_NODELABEL(uart0));
 static const struct device *const wdt_dev  = DEVICE_DT_GET(DT_NODELABEL(wdt0));
@@ -71,6 +74,11 @@ static int read_byte_timeout(uint8_t *out, uint32_t timeout_ms) {
         return -ETIMEDOUT;
     }
     return (ring_buf_get(&rx_ring, out, 1u) == 1u) ? 0 : -ETIMEDOUT;
+}
+
+static void suspend_uart(void) {
+    uart_irq_rx_disable(uart_dev);
+    (void)pm_device_action_run(uart_dev, PM_DEVICE_ACTION_SUSPEND);
 }
 
 static void uart_send_bytes(const uint8_t *buf, size_t len) {
@@ -198,8 +206,8 @@ static void broadcast_bthome(const bt_addr_le_t *addr,
         .sid = 0u,
         .secondary_max_skip = 0u,
         .options = BT_LE_ADV_OPT_USE_IDENTITY,
-        .interval_min = BT_GAP_ADV_FAST_INT_MIN_2, /* ~20 ms */
-        .interval_max = BT_GAP_ADV_FAST_INT_MAX_2, /* ~25 ms */
+        .interval_min = BLE_ADV_INT_MIN, /* 20 ms */
+        .interval_max = BLE_ADV_INT_MAX, /* 25 ms */
     };
 
     if (bt_le_adv_start(&adv_param, ad, ARRAY_SIZE(ad), NULL, 0u) == 0) {
@@ -263,11 +271,13 @@ int main(void) {
 
         if (rc == 0) {
             if (req.cmd == BLE_CMD_SEND_BTHOME) {
-                /* Send early ACK BEFORE starting bt_enable() + 150 ms BLE burst so STM32
-                 * can immediately isolate UART and return to STOP mode (~20-25 ms awake). */
+                /* Send early ACK BEFORE starting bt_enable() + BLE burst so STM32
+                 * can immediately isolate UART and return to STOP mode (~20-25 ms awake).
+                 * Suspend UARTE0 immediately so HFCLK/EasyDMA does not draw ~1.3 mA
+                 * during the BLE burst k_msleep(). */
                 send_ack_or_nack(BLE_RSP_ACK, BLE_CMD_SEND_BTHOME, BLE_STATUS_OK);
                 k_msleep(1);
-                uart_irq_rx_disable(uart_dev);
+                suspend_uart();
 
                 broadcast_bthome(&device_addr, req.payload, req.len, wdt_channel);
             } else if (req.cmd == BLE_CMD_GET_INFO) {
@@ -287,25 +297,25 @@ int main(void) {
                     uart_send_bytes(rsp, rsp_len);
                 }
                 k_msleep(2);
-                uart_irq_rx_disable(uart_dev);
+                suspend_uart();
             } else if (req.cmd == BLE_CMD_RF_TEST) {
                 send_ack_or_nack(BLE_RSP_ACK, BLE_CMD_RF_TEST, BLE_STATUS_OK);
                 k_msleep(1);
-                uart_irq_rx_disable(uart_dev);
+                suspend_uart();
 
                 const uint8_t dummy[1] = {0x40u};
                 broadcast_bthome(&device_addr, dummy, sizeof(dummy), wdt_channel);
             } else {
                 send_ack_or_nack(BLE_RSP_NACK, req.cmd, BLE_ERR_UNKNOWN_CMD);
                 k_msleep(1);
-                uart_irq_rx_disable(uart_dev);
+                suspend_uart();
             }
         } else if (rc == -EBADMSG) {
             send_ack_or_nack(BLE_RSP_NACK, 0x00u, err_code);
             k_msleep(1);
-            uart_irq_rx_disable(uart_dev);
+            suspend_uart();
         } else {
-            uart_irq_rx_disable(uart_dev);
+            suspend_uart();
         }
     }
 

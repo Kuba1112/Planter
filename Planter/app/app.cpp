@@ -75,7 +75,7 @@ void App::initRtos(osThreadId_t gui_thread,
     ble_flags_.bind(ble_thread);
 }
 
-void App::runInitTask() {
+void App::runInitSequence() {
     osDelay(50u);
 
     /* 1. Load persistent settings & configure ADC watchdog */
@@ -157,11 +157,12 @@ void App::runInitTask() {
     hw_watchdog_.start();
 
     (void)coordinator_.wakeFromSleep();
-    osThreadExit();
+    initialized_ = true;
+    (void)osThreadSetPriority(osThreadGetId(), osPriorityNormal);
 }
 
 void App::runSensorsTask() {
-    osDelay(100u);
+    runInitSequence();
     uint32_t last_10m_rtc = power_.rtcCounter();
     uint32_t start_24h_rtc = last_10m_rtc;
 
@@ -176,7 +177,7 @@ void App::runSensorsTask() {
         if ((now_rtc - last_10m_rtc) >= kSamplePeriodS) {
             if (coordinator_.isSleeping()) {
                 (void)sensors_.sampleAir();
-                (void)sensors_.sampleLightMedian();
+                (void)sensors_.sampleLightSingle();
             }
             const domain::TelemetrySnapshot snap = telemetry_.snapshot();
             const domain::UserSettings cfg = settings_.get();
@@ -285,7 +286,9 @@ ui::DiagnosticsInfo App::readDiagnostics(void* ctx) {
 }
 
 void App::runGuiTask() {
-    osDelay(100u);
+    while (!initialized_) {
+        osDelay(20u);
+    }
     rtos::ThreadFlags<rtos::GuiFlag>::clear(rtos::toMask(rtos::GuiFlag::All));
 
     uint32_t last_activity = HAL_GetTick();
@@ -384,7 +387,10 @@ void App::runWateringTask() {
 }
 
 void App::runBleTask() {
-    osDelay(500u);
+    while (!initialized_) {
+        osDelay(20u);
+    }
+    osDelay(250u);
     for (;;) {
         (void)rtos::ThreadFlags<rtos::BleFlag>::waitAny(
             rtos::toMask(rtos::BleFlag::Send), kBleBroadcastMs);
@@ -420,6 +426,14 @@ void App::onButtonIrq(uint16_t gpio_pin) {
 
 void App::onAdcWatchdogIrq() {
     watering_flags_.set(rtos::WateringFlag::Start);
+}
+
+void App::onUartRxComplete() {
+    ble_uart_.onRxCompleteFromIsr();
+}
+
+void App::onUartError() {
+    ble_uart_.onRxErrorFromIsr();
 }
 
 } // namespace app

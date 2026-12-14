@@ -25,7 +25,10 @@ class IBleTransport {
 public:
     static constexpr size_t kMaxFrameSize = 48u;
 
-    virtual ~IBleTransport() = default;
+protected:
+    ~IBleTransport() = default;
+
+public:
 
     virtual void init() = 0;
     virtual uint32_t readBackupCounter() const = 0;

@@ -41,6 +41,9 @@ public:
     /** @brief Take 3 light samples, apply a 3-point median filter, and store result. */
     bool sampleLightMedian();
 
+    /** @brief Take a single low-power light sample (120 ms vs 360 ms) and store result. */
+    bool sampleLightSingle();
+
     /** @brief Read filtered soil ADC, convert using calibration, store and return moisture %. */
     uint8_t sampleSoil();
 

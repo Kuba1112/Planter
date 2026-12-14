@@ -107,6 +107,7 @@ else()
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>
+    $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto=1>
   )
 endif()
 
@@ -175,11 +176,24 @@ target_compile_options(${BUILD_UNIT_0_NAME} PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
   $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
   $<$<COMPILE_LANGUAGE:CXX>:-fno-threadsafe-statics>
+  $<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto=1>
 )
 
 # Linker options
 target_link_options(${BUILD_UNIT_0_NAME} PRIVATE
   # User defined linker options
+  $<$<CONFIG:Release>:-Os>
+  $<$<CONFIG:Release>:-flto=1>
+)
+
+# Keep naked inline-assembly handlers and libc syscall stubs out of LTO partitions
+# (avoids PC-relative literal pool overflow in port.c and prevents LTO from retaining unused errno/stdio)
+set_source_files_properties(
+  Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
+  Core/Src/stm32f1xx_it.c
+  Core/Src/syscalls.c
+  Core/Src/sysmem.c
+  PROPERTIES COMPILE_OPTIONS "-fno-lto"
 )
 
 # Add sources to executable/library

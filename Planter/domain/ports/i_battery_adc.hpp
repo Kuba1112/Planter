@@ -13,7 +13,10 @@ namespace domain::ports {
 /** @brief Abstract battery measurement interface. */
 class IBatteryAdc {
 public:
-    virtual ~IBatteryAdc() = default;
+protected:
+    ~IBatteryAdc() = default;
+
+public:
 
     virtual uint16_t readVoltageCentiV() = 0;
     virtual uint8_t voltageToPercent(uint16_t voltage_centi_v) const = 0;

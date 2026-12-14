@@ -143,10 +143,13 @@ void PowerControl::sensorsPowerUp() {
     if (sensor_pwr_port_ != nullptr) {
         HAL_GPIO_WritePin(sensor_pwr_port_, sensor_pwr_pin_, GPIO_PIN_SET);
     }
-    osDelay(100u);
+    osDelay(kSensorPowerSettleMs);
 
     if (hadc_ != nullptr) {
-        (void)HAL_ADCEx_Calibration_Start(hadc_);
+        if (!adc_calibrated_) {
+            (void)HAL_ADCEx_Calibration_Start(hadc_);
+            adc_calibrated_ = true;
+        }
         __HAL_ADC_CLEAR_FLAG(hadc_, ADC_FLAG_EOC | ADC_FLAG_AWD | ADC_FLAG_STRT);
     }
 }
@@ -274,7 +277,27 @@ bool PowerControl::enterStopMode(uint32_t seconds_to_sleep,
             __HAL_RTC_ALARM_EXTI_CLEAR_FLAG();
             HAL_NVIC_ClearPendingIRQ(RTC_Alarm_IRQn);
 
+            /* Defensively ensure ADC analog block and VREFINT are powered down before STOP
+             * (leaving ADON/TSVREFE set draws ~650-800 uA from VDDA throughout STOP mode). */
+            if (hadc_ != nullptr) {
+                (void)HAL_ADC_Stop(hadc_);
+                if (hadc_->Instance != nullptr) {
+                    hadc_->Instance->CR2 &= ~ADC_CR2_TSVREFE;
+                }
+            }
+
+            /* Temporarily disable PVD comparator during STOP (~2.5 uA); pump is OFF and
+             * Flash is never written while stopped. Re-enable immediately on wakeup. */
+            const uint32_t saved_pvde = PWR->CR & PWR_CR_PVDE;
+            if (saved_pvde != 0u) {
+                PWR->CR &= ~PWR_CR_PVDE;
+            }
+
             HAL_PWR_EnterSTOPMode(PWR_LOWPOWERREGULATOR_ON, PWR_STOPENTRY_WFI);
+
+            if (saved_pvde != 0u) {
+                PWR->CR |= PWR_CR_PVDE;
+            }
 
             SysTick->CTRL |= SysTick_CTRL_TICKINT_Msk;
             HAL_ResumeTick();

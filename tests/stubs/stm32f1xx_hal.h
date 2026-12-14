@@ -62,9 +62,12 @@ GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
 
 /* ---------- ADC stubs ---------- */
 typedef struct {
+    volatile uint32_t CR2;
     volatile uint32_t HTR;
     volatile uint32_t LTR;
 } ADC_TypeDef;
+
+#define ADC_CR2_TSVREFE            (1u << 23u)
 
 typedef struct {
     ADC_TypeDef* Instance;
@@ -113,10 +116,19 @@ typedef struct {
     volatile uint32_t CTRL;
 } SysTick_Type;
 
+typedef struct {
+    volatile uint32_t CR;
+    volatile uint32_t CSR;
+} PWR_TypeDef;
+
 extern RTC_TypeDef g_stub_rtc;
 extern SysTick_Type g_stub_systick;
+extern PWR_TypeDef g_stub_pwr;
 #define RTC     (&g_stub_rtc)
 #define SysTick (&g_stub_systick)
+#define PWR     (&g_stub_pwr)
+
+#define PWR_CR_PVDE                 (1u << 4u)
 
 #define RTC_CRL_RSF                 (1u << 3u)
 #define RTC_CRL_CNF                 (1u << 4u)
@@ -172,6 +184,8 @@ typedef struct {
 
 HAL_StatusTypeDef HAL_UART_Transmit_DMA(UART_HandleTypeDef* huart, const uint8_t* pData, uint16_t Size);
 HAL_StatusTypeDef HAL_UART_Receive(UART_HandleTypeDef* huart, uint8_t* pData, uint16_t Size, uint32_t Timeout);
+HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef* huart, uint8_t* pData, uint16_t Size);
+HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef* huart);
 
 /* ---------- I2C stubs ---------- */
 typedef struct {

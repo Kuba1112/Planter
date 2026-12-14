@@ -11,7 +11,10 @@ namespace domain::ports {
 /** @brief Abstract water pump control interface. */
 class IPumpActuator {
 public:
-    virtual ~IPumpActuator() = default;
+protected:
+    ~IPumpActuator() = default;
+
+public:
 
     virtual void softStart() = 0;
     virtual void stop() = 0;

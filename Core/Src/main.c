@@ -53,19 +53,12 @@ TIM_HandleTypeDef htim2;
 UART_HandleTypeDef huart1;
 DMA_HandleTypeDef hdma_usart1_tx;
 
-/* Definitions for InitTask */
-osThreadId_t InitTaskHandle;
-const osThreadAttr_t InitTask_attributes = {
-  .name = "InitTask",
-  .stack_size = 256 * 4,
-  .priority = (osPriority_t) osPriorityHigh,
-};
-/* Definitions for SensorsTask */
+/* Definitions for SensorsTask (runs one-shot boot init at High priority, then drops to Normal) */
 osThreadId_t SensorsTaskHandle;
 const osThreadAttr_t SensorsTask_attributes = {
   .name = "SensorsTask",
-  .stack_size = 256 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
+  .stack_size = 208 * 4,
+  .priority = (osPriority_t) osPriorityHigh,
 };
 /* Definitions for WateringTask */
 osThreadId_t WateringTaskHandle;
@@ -78,14 +71,14 @@ const osThreadAttr_t WateringTask_attributes = {
 osThreadId_t GUITaskHandle;
 const osThreadAttr_t GUITask_attributes = {
   .name = "GUITask",
-  .stack_size = 256 * 4,
+  .stack_size = 192 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* USER CODE BEGIN PV */
 osThreadId_t BLETaskHandle;
 const osThreadAttr_t BLETask_attributes = {
   .name = "BLETask",
-  .stack_size = 256 * 4,
+  .stack_size = 192 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* USER CODE END PV */
@@ -99,7 +92,6 @@ static void MX_ADC1_Init(void);
 static void MX_RTC_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_USART1_UART_Init(void);
-void StartInitTask(void *argument);
 extern void StartSensorsTask(void *argument);
 extern void StartWateringTask(void *argument);
 extern void StartGUITask(void *argument);
@@ -175,10 +167,7 @@ int main(void)
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
-  /* creation of InitTask */
-  InitTaskHandle = osThreadNew(StartInitTask, NULL, &InitTask_attributes);
-
-  /* creation of SensorsTask */
+  /* creation of SensorsTask (also executes one-shot system initialization before entering loop) */
   SensorsTaskHandle = osThreadNew(StartSensorsTask, NULL, &SensorsTask_attributes);
 
   /* creation of WateringTask */
@@ -190,7 +179,7 @@ int main(void)
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
   BLETaskHandle = osThreadNew(StartBLETask, NULL, &BLETask_attributes);
-  if ((InitTaskHandle == NULL) || (SensorsTaskHandle == NULL) ||
+  if ((SensorsTaskHandle == NULL) ||
       (WateringTaskHandle == NULL) || (GUITaskHandle == NULL) ||
       (BLETaskHandle == NULL))
   {
@@ -341,7 +330,7 @@ static void MX_I2C1_Init(void)
 
   /* USER CODE END I2C1_Init 1 */
   hi2c1.Instance = I2C1;
-  hi2c1.Init.ClockSpeed = 100000;
+  hi2c1.Init.ClockSpeed = 400000;
   hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
   hi2c1.Init.OwnAddress1 = 0;
   hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;

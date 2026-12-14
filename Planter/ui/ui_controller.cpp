@@ -48,6 +48,7 @@ void UiController::checkinWatchdog() {
 
 void UiController::showHome() {
     last_watering_phase_ = domain::WateringPhase::Idle;
+    home_cache_.valid = false;
     renderer_.invalidateAll();
     refreshHome();
 }
@@ -55,6 +56,24 @@ void UiController::showHome() {
 void UiController::refreshHome() {
     const domain::TelemetrySnapshot snap = telemetry_.snapshot();
     const domain::UserSettings cfg = settings_.get();
+    if (home_cache_.valid &&
+        (home_cache_.plant_index == cfg.plant_index) &&
+        (home_cache_.battery_pct == snap.battery_pct) &&
+        (home_cache_.temp_c_x100 == snap.temp_c_x100) &&
+        (home_cache_.air_hum_pct == snap.air_hum_pct) &&
+        (home_cache_.soil_hum_pct == snap.soil_hum_pct) &&
+        (home_cache_.watering_point == cfg.watering_point)) {
+        return;
+    }
+
+    home_cache_.valid = true;
+    home_cache_.plant_index = cfg.plant_index;
+    home_cache_.battery_pct = snap.battery_pct;
+    home_cache_.temp_c_x100 = snap.temp_c_x100;
+    home_cache_.air_hum_pct = snap.air_hum_pct;
+    home_cache_.soil_hum_pct = snap.soil_hum_pct;
+    home_cache_.watering_point = cfg.watering_point;
+
     renderer_.renderHomeScreen(domain::plantProfileAt(cfg.plant_index).name,
                                snap.battery_pct,
                                snap.temp_c_x100,
@@ -102,6 +121,7 @@ void UiController::renderWateringFault(domain::WateringFault fault) {
 
 void UiController::sleep() {
     last_watering_phase_ = domain::WateringPhase::Idle;
+    home_cache_.valid = false;
     renderer_.sleep();
 }
 

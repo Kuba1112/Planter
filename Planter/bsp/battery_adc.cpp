@@ -74,12 +74,18 @@ uint16_t BatteryAdc::readVoltageCentiV() {
     const uint16_t vref_raw = sampleChannelAverage(ADC_CHANNEL_VREFINT, kBatterySamples);
     const uint16_t bat_raw = sampleChannelAverage(ADC_CHANNEL_2, kBatterySamples);
 
-    /* Restore ADC to soil moisture channel. */
+    /* Restore ADC to soil moisture channel, then power down ADC analog block & VREFINT
+     * so STOP mode never inherits ADON=1 / TSVREFE=1 (~650-800 uA leak on STM32F103). */
     ADC_ChannelConfTypeDef cfg{};
     cfg.Channel = ADC_CHANNEL_7;
     cfg.Rank = ADC_REGULAR_RANK_1;
     cfg.SamplingTime = ADC_SAMPLETIME_41CYCLES_5;
     (void)HAL_ADC_ConfigChannel(hadc_, &cfg);
+
+    (void)HAL_ADC_Stop(hadc_);
+    if (hadc_->Instance != nullptr) {
+        hadc_->Instance->CR2 &= ~ADC_CR2_TSVREFE;
+    }
 
     if (vref_raw == 0u) {
         return 0u;

@@ -13,7 +13,10 @@ namespace domain::ports {
 /** @brief Abstract system tick and RTOS delay interface. */
 class ISystemClock {
 public:
-    virtual ~ISystemClock() = default;
+protected:
+    ~ISystemClock() = default;
+
+public:
 
     virtual uint32_t nowMs() const = 0;
     virtual void delayMs(uint32_t ms) = 0;

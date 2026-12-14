@@ -115,6 +115,27 @@ bool SensorService::sampleLightMedian() {
     return true;
 }
 
+bool SensorService::sampleLightSingle() {
+    uint32_t wait_ms = 0u;
+    if (light_sensor_start(light_, &wait_ms) != DRIVER_STATUS_OK) {
+        onLightError();
+        return false;
+    }
+    if (wait_ms > 0u) {
+        clock_.delayMs(wait_ms);
+    }
+
+    struct light_sensor_data data{};
+    if (light_sensor_read(light_, &data) != DRIVER_STATUS_OK) {
+        onLightError();
+        return false;
+    }
+
+    light_err_streak_ = 0u;
+    telemetry_.updateLight(data.lux);
+    return true;
+}
+
 uint8_t SensorService::sampleSoil() {
     const uint16_t raw = soil_adc_.readRawFiltered();
     const UserSettings cfg = settings_.get();

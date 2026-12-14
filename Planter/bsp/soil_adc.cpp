@@ -10,7 +10,6 @@ namespace bsp {
 
 namespace {
 constexpr uint8_t kSoilSampleCount = 16u;
-constexpr uint32_t kSoilSettleMs = 35u;
 constexpr uint32_t kAdcPollTimeoutMs = 10u;
 } // namespace
 
@@ -29,8 +28,8 @@ uint16_t SoilAdc::readRawFiltered() {
         return 0u;
     }
 
+    /* power_.sensorsPowerUp() already handles probe rail settle (35 ms). */
     power_.sensorsPowerUp();
-    osDelay(kSoilSettleMs);
 
     ADC_ChannelConfTypeDef cfg{};
     cfg.Channel = ADC_CHANNEL_7;

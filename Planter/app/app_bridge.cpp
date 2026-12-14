@@ -31,11 +31,6 @@ void App_InitRtos(osThreadId_t gui_thread,
     s_app.initRtos(gui_thread, watering_thread, ble_thread);
 }
 
-void StartInitTask(void *argument) {
-    (void)argument;
-    s_app.runInitTask();
-}
-
 void StartSensorsTask(void *argument) {
     (void)argument;
     s_app.runSensorsTask();
@@ -67,6 +62,18 @@ void App_OnAdcWatchdogIrq(void) {
 void HAL_RTC_AlarmAEventCallback(RTC_HandleTypeDef *rtc) {
     (void)rtc;
     bsp::PowerControl::handleRtcAlarmIrq();
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+    if (huart == &huart1) {
+        s_app.onUartRxComplete();
+    }
+}
+
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
+    if (huart == &huart1) {
+        s_app.onUartError();
+    }
 }
 
 } // extern "C"

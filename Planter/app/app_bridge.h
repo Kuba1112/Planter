@@ -22,7 +22,6 @@ void App_InitRtos(osThreadId_t gui_thread,
                   osThreadId_t ble_thread);
 
 /** @brief RTOS task entry points called by CMSIS-RTOS v2. */
-void StartInitTask(void *argument);
 void StartSensorsTask(void *argument);
 void StartWateringTask(void *argument);
 void StartGUITask(void *argument);

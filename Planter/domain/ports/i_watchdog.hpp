@@ -11,7 +11,10 @@ namespace domain::ports {
 /** @brief Abstract hardware watchdog interface. */
 class IWatchdog {
 public:
-    virtual ~IWatchdog() = default;
+protected:
+    ~IWatchdog() = default;
+
+public:
 
     /** @brief Refresh (feed) the hardware watchdog counter. */
     virtual void kick() = 0;

@@ -146,6 +146,15 @@ TEST_F(SensorServiceTest, SampleLightMedianRejectsSingleSpike) {
     EXPECT_EQ(telemetry_.snapshot().light_lux, 1250u);
 }
 
+TEST_F(SensorServiceTest, SampleLightSinglePerformsOneMeasurementCycle) {
+    state_.light_lux_queue = {2345u};
+
+    ASSERT_TRUE(service_.sampleLightSingle());
+    EXPECT_EQ(fake_light_read_fake.call_count, 1u);
+    EXPECT_EQ(clock_.totalDelayMs(), 120u);
+    EXPECT_EQ(telemetry_.snapshot().light_lux, 2345u);
+}
+
 TEST_F(SensorServiceTest, SampleLightMedianAbortsOnErrorWithoutOverwriting) {
     telemetry_.updateLight(500u);
     state_.light_lux_queue = {1000u};

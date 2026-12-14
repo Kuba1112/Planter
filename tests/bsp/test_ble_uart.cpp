@@ -15,6 +15,7 @@ namespace {
 std::deque<uint8_t> g_rx_stream;
 std::vector<uint8_t> g_last_tx;
 uint32_t g_tick_ms = 100u;
+bsp::BleUart* g_active_ble = nullptr;
 
 uint32_t fakeGetTick() {
     return g_tick_ms;
@@ -25,14 +26,17 @@ HAL_StatusTypeDef fakeUartTransmitDma(UART_HandleTypeDef*, const uint8_t* data, 
     return HAL_OK;
 }
 
-HAL_StatusTypeDef fakeUartReceive(UART_HandleTypeDef*, uint8_t* data, uint16_t size, uint32_t) {
+HAL_StatusTypeDef fakeUartReceiveIt(UART_HandleTypeDef*, uint8_t* data, uint16_t size) {
     if (g_rx_stream.size() < size) {
         g_tick_ms += 250u;
-        return HAL_TIMEOUT;
+        return HAL_OK; /* leaves rx_done_ = false -> simulates timeout + HAL_UART_AbortReceive */
     }
     for (uint16_t i = 0u; i < size; ++i) {
         data[i] = g_rx_stream.front();
         g_rx_stream.pop_front();
+    }
+    if (g_active_ble != nullptr) {
+        g_active_ble->onRxCompleteFromIsr();
     }
     return HAL_OK;
 }
@@ -53,6 +57,7 @@ protected:
         g_rx_stream.clear();
         g_last_tx.clear();
         g_tick_ms = 100u;
+        g_active_ble = nullptr;
 
         usart_regs_.SR = UART_FLAG_TC;
         huart_.Instance = &usart_regs_;
@@ -60,7 +65,7 @@ protected:
 
         HAL_GetTick_fake.custom_fake = fakeGetTick;
         HAL_UART_Transmit_DMA_fake.custom_fake = fakeUartTransmitDma;
-        HAL_UART_Receive_fake.custom_fake = fakeUartReceive;
+        HAL_UART_Receive_IT_fake.custom_fake = fakeUartReceiveIt;
 
         ASSERT_TRUE(tx_mutex_.init());
     }
@@ -73,6 +78,7 @@ protected:
 
 TEST_F(BleUartTest, TransmitFrameCompletesFastOnReadyAndEarlyAckWithoutBlind200msDelay) {
     bsp::BleUart ble(&huart_, &hrtc_, tx_mutex_);
+    g_active_ble = &ble;
 
     const uint8_t bthome_payload[] = {0x41u, 0x01u, 0x02u, 0x03u};
     uint8_t tx_frame[BLE_BRIDGE_MAX_FRAME_LEN]{};
@@ -99,6 +105,7 @@ TEST_F(BleUartTest, TransmitFrameCompletesFastOnReadyAndEarlyAckWithoutBlind200m
 
 TEST_F(BleUartTest, RetriesImmediatelyOnTransientNackCrcWithoutHardReset) {
     bsp::BleUart ble(&huart_, &hrtc_, tx_mutex_);
+    g_active_ble = &ble;
 
     const uint8_t bthome_payload[] = {0x41u, 0xAAu};
     uint8_t tx_frame[BLE_BRIDGE_MAX_FRAME_LEN]{};
@@ -122,33 +129,37 @@ TEST_F(BleUartTest, RetriesImmediatelyOnTransientNackCrcWithoutHardReset) {
 
 TEST_F(BleUartTest, TriggersHardResetAfterTwoConsecutiveFailuresAndRecovers) {
     bsp::BleUart ble(&huart_, &hrtc_, tx_mutex_);
+    g_active_ble = &ble;
 
     const uint8_t bthome_payload[] = {0x41u, 0x55u};
     uint8_t tx_frame[BLE_BRIDGE_MAX_FRAME_LEN]{};
     const size_t tx_len =
         ble_bridge_encode(BLE_CMD_SEND_BTHOME, bthome_payload, sizeof(bthome_payload), tx_frame, sizeof(tx_frame));
 
-    // Call 1: no READY -> timeout (failure #1, no reset yet)
+    // Call 1: no READY -> timeout (failure #1, no reset yet, abort called)
     EXPECT_FALSE(ble.transmitFrame(tx_frame, tx_len));
     EXPECT_EQ(ble.txErrorCount(), 1u);
     EXPECT_EQ(ble.resetCount(), 0u);
+    EXPECT_GE(HAL_UART_AbortReceive_fake.call_count, 1u);
 
     // Call 2: first attempt times out (failure #2 -> triggers hardReset()), recovery attempt succeeds!
-    // Provide timeout on first HAL_UART_Receive, then READY + ACK on retry.
     static int receive_phase = 0;
     receive_phase = 0;
-    HAL_UART_Receive_fake.custom_fake = [](UART_HandleTypeDef*, uint8_t* data, uint16_t size, uint32_t) -> HAL_StatusTypeDef {
+    HAL_UART_Receive_IT_fake.custom_fake = [](UART_HandleTypeDef*, uint8_t* data, uint16_t size) -> HAL_StatusTypeDef {
         if (receive_phase == 0) {
             receive_phase = 1;
             g_tick_ms += 250u;
-            return HAL_TIMEOUT;
+            return HAL_OK; /* timeout -> rx_done_ stays false */
         }
         if (g_rx_stream.size() < size) {
-            return HAL_TIMEOUT;
+            return HAL_OK;
         }
         for (uint16_t i = 0u; i < size; ++i) {
             data[i] = g_rx_stream.front();
             g_rx_stream.pop_front();
+        }
+        if (g_active_ble != nullptr) {
+            g_active_ble->onRxCompleteFromIsr();
         }
         return HAL_OK;
     };
@@ -164,6 +175,7 @@ TEST_F(BleUartTest, TriggersHardResetAfterTwoConsecutiveFailuresAndRecovers) {
 
 TEST_F(BleUartTest, QueryModuleInfoParsesNrfFirmwareVersionAndFactoryMac) {
     bsp::BleUart ble(&huart_, &hrtc_, tx_mutex_);
+    g_active_ble = &ble;
 
     g_rx_stream.push_back(BLE_BRIDGE_READY_BYTE);
     const uint8_t info_payload[BLE_RSP_INFO_PAYLOAD_LEN] = {

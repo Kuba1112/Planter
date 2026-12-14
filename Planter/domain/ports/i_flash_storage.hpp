@@ -24,7 +24,10 @@ struct PersistedRecord {
 /** @brief Abstract non-volatile storage interface. */
 class IFlashStorage {
 public:
-    virtual ~IFlashStorage() = default;
+protected:
+    ~IFlashStorage() = default;
+
+public:
 
     virtual bool load(PersistedRecord& out) const = 0;
     virtual bool save(const PersistedRecord& rec) const = 0;

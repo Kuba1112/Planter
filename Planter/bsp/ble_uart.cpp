@@ -17,6 +17,7 @@ constexpr uint32_t kTxCompleteTimeoutMs  = 15u;
 constexpr uint32_t kAckTimeoutMs         = 30u;
 constexpr uint32_t kRxPayloadTimeoutMs   = 15u;
 constexpr uint32_t kMaxGlitchBytes       = 16u;
+constexpr uint32_t kUartRxDoneFlag       = (1u << 28u);
 } // namespace
 
 BleUart::BleUart(UART_HandleTypeDef* huart,
@@ -68,6 +69,57 @@ void BleUart::pulseWakeup() {
     HAL_GPIO_WritePin(RF_WAKEUP_GPIO_Port, RF_WAKEUP_Pin, GPIO_PIN_RESET);
 }
 
+void BleUart::onRxCompleteFromIsr() {
+    rx_done_ = true;
+    osThreadId_t waiter = const_cast<osThreadId_t>(rx_waiter_);
+    if (waiter != nullptr) {
+        (void)osThreadFlagsSet(waiter, kUartRxDoneFlag);
+    }
+}
+
+void BleUart::onRxErrorFromIsr() {
+    rx_error_ = true;
+    osThreadId_t waiter = const_cast<osThreadId_t>(rx_waiter_);
+    if (waiter != nullptr) {
+        (void)osThreadFlagsSet(waiter, kUartRxDoneFlag);
+    }
+}
+
+bool BleUart::receiveBytes(uint8_t* dst, uint16_t len, uint32_t timeout_ms) {
+    if ((huart_ == nullptr) || (dst == nullptr) || (len == 0u) || (timeout_ms == 0u)) {
+        return false;
+    }
+
+    osThreadId_t self = osThreadGetId();
+    rx_done_ = false;
+    rx_error_ = false;
+    rx_waiter_ = self;
+    if (self != nullptr) {
+        (void)osThreadFlagsClear(kUartRxDoneFlag);
+    }
+
+    if (HAL_UART_Receive_IT(huart_, dst, len) != HAL_OK) {
+        rx_waiter_ = nullptr;
+        return false;
+    }
+
+    bool ok = false;
+    if (self != nullptr) {
+        const uint32_t flags = osThreadFlagsWait(kUartRxDoneFlag, osFlagsWaitAny, timeout_ms);
+        const bool timed_out = ((flags & 0x80000000u) != 0u);
+        ok = !timed_out && rx_done_ && !rx_error_;
+    } else {
+        /* Host unit test or pre-scheduler context: HAL_UART_Receive_IT completed inline. */
+        ok = rx_done_ && !rx_error_;
+    }
+
+    rx_waiter_ = nullptr;
+    if (!ok) {
+        (void)HAL_UART_AbortReceive(huart_);
+    }
+    return ok;
+}
+
 bool BleUart::waitForReady(uint32_t timeout_ms) {
     const uint32_t start = HAL_GetTick();
     for (uint32_t i = 0u; i < kMaxGlitchBytes; ++i) {
@@ -77,7 +129,7 @@ bool BleUart::waitForReady(uint32_t timeout_ms) {
         }
         uint8_t byte = 0u;
         const uint32_t remaining = timeout_ms - elapsed;
-        if (HAL_UART_Receive(huart_, &byte, 1u, remaining) != HAL_OK) {
+        if (!receiveBytes(&byte, 1u, remaining)) {
             return false;
         }
         if (byte == BLE_BRIDGE_READY_BYTE) {
@@ -114,7 +166,7 @@ bool BleUart::receiveResponse(ble_bridge_frame_t& out_rsp, uint32_t timeout_ms) 
             return false;
         }
         uint8_t b = 0u;
-        if (HAL_UART_Receive(huart_, &b, 1u, timeout_ms - elapsed) != HAL_OK) {
+        if (!receiveBytes(&b, 1u, timeout_ms - elapsed)) {
             return false;
         }
         if (b == BLE_BRIDGE_START_BYTE) {
@@ -128,7 +180,7 @@ bool BleUart::receiveResponse(ble_bridge_frame_t& out_rsp, uint32_t timeout_ms) 
     }
 
     /* 2. Read [CMD, LEN] */
-    if (HAL_UART_Receive(huart_, &rx_buf[1], 2u, kRxPayloadTimeoutMs) != HAL_OK) {
+    if (!receiveBytes(&rx_buf[1], 2u, kRxPayloadTimeoutMs)) {
         return false;
     }
     const uint8_t payload_len = rx_buf[2];
@@ -138,7 +190,7 @@ bool BleUart::receiveResponse(ble_bridge_frame_t& out_rsp, uint32_t timeout_ms) 
 
     /* 3. Read [PAYLOAD (payload_len), CRC8, STOP] */
     const uint16_t tail_len = static_cast<uint16_t>(payload_len + BLE_BRIDGE_TRAILER_LEN);
-    if (HAL_UART_Receive(huart_, &rx_buf[3], tail_len, kRxPayloadTimeoutMs) != HAL_OK) {
+    if (!receiveBytes(&rx_buf[3], tail_len, kRxPayloadTimeoutMs)) {
         return false;
     }
 

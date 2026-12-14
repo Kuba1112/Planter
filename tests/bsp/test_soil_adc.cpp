@@ -42,8 +42,8 @@ TEST_F(SoilAdcTest, ReadRawFilteredPowersSensorAveragesSixteenSamplesAndPowersDo
     bsp::SoilAdc soil(&hadc_, power_, adc_mutex_);
     EXPECT_EQ(soil.readRawFiltered(), 2100u);
     EXPECT_EQ(HAL_ADC_Start_fake.call_count, 16u);
-    EXPECT_EQ(osDelay_fake.call_count, 1u);
-    EXPECT_EQ(osDelay_fake.arg0_val, 35u);
+    /* Probe settle delay is handled once inside power_.sensorsPowerUp() (no duplicate delay). */
+    EXPECT_EQ(osDelay_fake.call_count, 0u);
     EXPECT_EQ(rtos::host_stats::g_mutex_locks, 1u);
     EXPECT_EQ(rtos::host_stats::g_mutex_unlocks, 1u);
 }

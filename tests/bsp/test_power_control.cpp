@@ -30,12 +30,13 @@ TEST_F(PowerControlTest, SensorPowerRefcountOnlyTogglesHardwareOnZeroTransitions
     bsp::PowerControl power(&hrtc_, &hadc_, &gpio_port_, GPIO_PIN_15);
     EXPECT_EQ(power.sensorPowerRefCount(), 0u);
 
-    // 0 -> 1: physically powers ON, delays 100 ms, calibrates ADC
+    // 0 -> 1: physically powers ON, settles 35 ms, calibrates ADC once
     power.sensorsPowerUp();
     EXPECT_EQ(power.sensorPowerRefCount(), 1u);
     EXPECT_EQ(HAL_GPIO_WritePin_fake.call_count, 1u);
     EXPECT_EQ(HAL_GPIO_WritePin_fake.arg2_val, GPIO_PIN_SET);
     EXPECT_EQ(osDelay_fake.call_count, 1u);
+    EXPECT_EQ(osDelay_fake.arg0_val, bsp::PowerControl::kSensorPowerSettleMs);
     EXPECT_EQ(HAL_ADCEx_Calibration_Start_fake.call_count, 1u);
 
     // 1 -> 2: already powered ON, no redundant GPIO write / delay / calibration
@@ -57,6 +58,11 @@ TEST_F(PowerControlTest, SensorPowerRefcountOnlyTogglesHardwareOnZeroTransitions
     EXPECT_EQ(HAL_ADC_Stop_fake.call_count, 1u);
     EXPECT_EQ(HAL_GPIO_WritePin_fake.call_count, 2u);
     EXPECT_EQ(HAL_GPIO_WritePin_fake.arg2_val, GPIO_PIN_RESET);
+
+    // Second 0 -> 1 cycle: re-powers rail and settles, but skips redundant ADC calibration
+    power.sensorsPowerUp();
+    EXPECT_EQ(osDelay_fake.call_count, 2u);
+    EXPECT_EQ(HAL_ADCEx_Calibration_Start_fake.call_count, 1u);
 }
 
 TEST_F(PowerControlTest, EnterStopModeAbortsAtomicallyWhenWakeupPredicateIsFalse) {
@@ -73,6 +79,14 @@ TEST_F(PowerControlTest, EnterStopModeAbortsAtomicallyWhenWakeupPredicateIsFalse
 TEST_F(PowerControlTest, EnterStopModeProgramsRtcAlarmSuspendsAndResumesTick) {
     g_stub_rtc.CNTH = 0u;
     g_stub_rtc.CNTL = 100u;
+    adc_regs_.CR2 = ADC_CR2_TSVREFE;
+    g_stub_pwr.CR = PWR_CR_PVDE;
+
+    static bool pvd_disabled_during_stop = false;
+    pvd_disabled_during_stop = false;
+    HAL_PWR_EnterSTOPMode_fake.custom_fake = [](uint32_t, uint8_t) {
+        pvd_disabled_during_stop = ((g_stub_pwr.CR & PWR_CR_PVDE) == 0u);
+    };
 
     bsp::PowerControl power(&hrtc_, &hadc_, &gpio_port_, GPIO_PIN_15);
     const bool entered = power.enterStopMode(15u, &alwaysTrue, nullptr);
@@ -80,6 +94,10 @@ TEST_F(PowerControlTest, EnterStopModeProgramsRtcAlarmSuspendsAndResumesTick) {
     EXPECT_TRUE(entered);
     EXPECT_EQ(g_stub_rtc.ALRH, 0u);
     EXPECT_EQ(g_stub_rtc.ALRL, 115u);
+    EXPECT_EQ(HAL_ADC_Stop_fake.call_count, 1u);
+    EXPECT_EQ(adc_regs_.CR2 & ADC_CR2_TSVREFE, 0u);
+    EXPECT_TRUE(pvd_disabled_during_stop);
+    EXPECT_NE(g_stub_pwr.CR & PWR_CR_PVDE, 0u);
     EXPECT_EQ(HAL_SuspendTick_fake.call_count, 1u);
     EXPECT_EQ(HAL_PWR_EnterSTOPMode_fake.call_count, 1u);
     EXPECT_EQ(HAL_ResumeTick_fake.call_count, 1u);

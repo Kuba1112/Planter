@@ -62,10 +62,8 @@ public:
                   osThreadId_t watering_thread,
                   osThreadId_t ble_thread);
 
-    /** @brief One-shot initialization task body (configures drivers, Flash, BLE, Home UI). */
-    void runInitTask();
-
-    /** @brief Periodic sensors, 24h stats, sleep/STOP, and watering trigger task body. */
+    /** @brief Periodic sensors, 24h stats, sleep/STOP, and watering trigger task body
+     *         (also performs one-shot boot initialization before entering the loop). */
     void runSensorsTask();
 
     /** @brief Sole display owner: Home refresh, interactive menus, watering UI, sleep/wakeup. */
@@ -83,7 +81,14 @@ public:
     /** @brief ISR-safe ADC analog watchdog callback. */
     void onAdcWatchdogIrq();
 
+    /** @brief ISR-safe UART RX completion hook for interrupt-driven BLE bridge reception. */
+    void onUartRxComplete();
+
+    /** @brief ISR-safe UART error hook to wake waiting BLE bridge transaction immediately. */
+    void onUartError();
+
 private:
+    void runInitSequence();
     static uint32_t activityTimeAfterScreen(bool timed_out);
     static bool shouldEnterStop(void* ctx);
     static bool reinitAirSensor(void* ctx);
@@ -140,6 +145,7 @@ private:
 
     /* Application state coordinator */
     SystemCoordinator coordinator_{};
+    volatile bool initialized_{false};
 };
 
 } // namespace app

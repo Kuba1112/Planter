@@ -13,7 +13,10 @@ namespace domain::ports {
 /** @brief Abstract sensor power and RTC timekeeping interface. */
 class IPowerControl {
 public:
-    virtual ~IPowerControl() = default;
+protected:
+    ~IPowerControl() = default;
+
+public:
 
     virtual void sensorsPowerUp() = 0;
     virtual void sensorsPowerDown() = 0;

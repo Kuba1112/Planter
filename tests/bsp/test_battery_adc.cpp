@@ -52,6 +52,7 @@ protected:
 TEST_F(BatteryAdcTest, DiscardsFirstSampleComputesVrefCompensatedVoltageAndRestoresChannel) {
     HAL_ADC_ConfigChannel_fake.custom_fake = configChannelTracker;
     HAL_ADC_GetValue_fake.custom_fake = adcValueByChannel;
+    adc_regs_.CR2 = ADC_CR2_TSVREFE;
 
     bsp::BatteryAdc battery(&hadc_, adc_mutex_);
     const uint16_t centi_v = battery.readVoltageCentiV();
@@ -60,6 +61,9 @@ TEST_F(BatteryAdcTest, DiscardsFirstSampleComputesVrefCompensatedVoltageAndResto
     EXPECT_EQ(centi_v, 400u);
     // Must restore ADC to soil channel (ADC_CHANNEL_7) after measurement
     EXPECT_EQ(g_active_channel, static_cast<uint32_t>(ADC_CHANNEL_7));
+    // Must stop ADC and clear TSVREFE to prevent ~650-800 uA leak in STOP mode
+    EXPECT_EQ(HAL_ADC_Stop_fake.call_count, 1u);
+    EXPECT_EQ(adc_regs_.CR2 & ADC_CR2_TSVREFE, 0u);
     // 2 channels * (1 discarded + 32 averaged) = 66 conversions
     EXPECT_EQ(HAL_ADC_Start_fake.call_count, 66u);
     EXPECT_EQ(rtos::host_stats::g_mutex_locks, 1u);
@@ -70,9 +74,12 @@ TEST_F(BatteryAdcTest, ReturnsZeroOnNullHandleOrZeroVref) {
     bsp::BatteryAdc null_battery(nullptr, adc_mutex_);
     EXPECT_EQ(null_battery.readVoltageCentiV(), 0u);
 
+    adc_regs_.CR2 = ADC_CR2_TSVREFE;
     HAL_ADC_GetValue_fake.return_val = 0u;
     bsp::BatteryAdc battery(&hadc_, adc_mutex_);
     EXPECT_EQ(battery.readVoltageCentiV(), 0u);
+    EXPECT_EQ(HAL_ADC_Stop_fake.call_count, 1u);
+    EXPECT_EQ(adc_regs_.CR2 & ADC_CR2_TSVREFE, 0u);
 }
 
 TEST_F(BatteryAdcTest, LipoSocLutInterpolationAndClamping) {
