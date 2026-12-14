@@ -1,6 +1,7 @@
 /**
  * @file ble_uart.cpp
- * @brief Implementation of @ref bsp::BleUart.
+ * @brief Implementation of @ref bsp::BleUart with low-power READY + early ACK handshake
+ *        and automatic RF_RST recovery.
  */
 
 #include "ble_uart.hpp"
@@ -10,10 +11,12 @@
 namespace bsp {
 
 namespace {
-constexpr uint32_t kWakeupPulseMs = 5u;
-constexpr uint32_t kNrfBootWaitMs = 200u;
-constexpr uint32_t kTxCompleteTimeoutMs = 10u;
-constexpr uint32_t kPostTxSettleMs = 3u;
+constexpr uint32_t kWakeupPulseMs        = 5u;
+constexpr uint32_t kReadyTimeoutMs       = 200u;
+constexpr uint32_t kTxCompleteTimeoutMs  = 15u;
+constexpr uint32_t kAckTimeoutMs         = 30u;
+constexpr uint32_t kRxPayloadTimeoutMs   = 15u;
+constexpr uint32_t kMaxGlitchBytes       = 16u;
 } // namespace
 
 BleUart::BleUart(UART_HandleTypeDef* huart,
@@ -33,6 +36,7 @@ void BleUart::hardReset() {
     osDelay(10u);
     HAL_GPIO_WritePin(RF_RST_GPIO_Port, RF_RST_Pin, GPIO_PIN_SET);
     osDelay(10u);
+    ++reset_count_;
 }
 
 uint32_t BleUart::readBackupCounter() const {
@@ -58,11 +62,29 @@ void BleUart::setUartEnabled(bool enable) {
     HAL_GPIO_WritePin(RF_UART_PD_GPIO_Port, RF_UART_PD_Pin, enable ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
-void BleUart::wakeupModule() {
+void BleUart::pulseWakeup() {
     HAL_GPIO_WritePin(RF_WAKEUP_GPIO_Port, RF_WAKEUP_Pin, GPIO_PIN_SET);
     osDelay(kWakeupPulseMs);
     HAL_GPIO_WritePin(RF_WAKEUP_GPIO_Port, RF_WAKEUP_Pin, GPIO_PIN_RESET);
-    osDelay(kNrfBootWaitMs);
+}
+
+bool BleUart::waitForReady(uint32_t timeout_ms) {
+    const uint32_t start = HAL_GetTick();
+    for (uint32_t i = 0u; i < kMaxGlitchBytes; ++i) {
+        const uint32_t elapsed = HAL_GetTick() - start;
+        if (elapsed >= timeout_ms) {
+            return false;
+        }
+        uint8_t byte = 0u;
+        const uint32_t remaining = timeout_ms - elapsed;
+        if (HAL_UART_Receive(huart_, &byte, 1u, remaining) != HAL_OK) {
+            return false;
+        }
+        if (byte == BLE_BRIDGE_READY_BYTE) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool BleUart::waitForTxComplete(uint32_t timeout_ms) {
@@ -80,8 +102,127 @@ bool BleUart::waitForTxComplete(uint32_t timeout_ms) {
     return true;
 }
 
+bool BleUart::receiveResponse(ble_bridge_frame_t& out_rsp, uint32_t timeout_ms) {
+    uint8_t rx_buf[BLE_BRIDGE_MAX_FRAME_LEN]{};
+
+    /* 1. Synchronize on frame START byte (0xAA), skipping any leading glitch byte. */
+    const uint32_t start = HAL_GetTick();
+    bool got_start = false;
+    for (uint32_t i = 0u; i < kMaxGlitchBytes; ++i) {
+        const uint32_t elapsed = HAL_GetTick() - start;
+        if (elapsed >= timeout_ms) {
+            return false;
+        }
+        uint8_t b = 0u;
+        if (HAL_UART_Receive(huart_, &b, 1u, timeout_ms - elapsed) != HAL_OK) {
+            return false;
+        }
+        if (b == BLE_BRIDGE_START_BYTE) {
+            rx_buf[0] = b;
+            got_start = true;
+            break;
+        }
+    }
+    if (!got_start) {
+        return false;
+    }
+
+    /* 2. Read [CMD, LEN] */
+    if (HAL_UART_Receive(huart_, &rx_buf[1], 2u, kRxPayloadTimeoutMs) != HAL_OK) {
+        return false;
+    }
+    const uint8_t payload_len = rx_buf[2];
+    if (payload_len > BLE_BRIDGE_MAX_PAYLOAD) {
+        return false;
+    }
+
+    /* 3. Read [PAYLOAD (payload_len), CRC8, STOP] */
+    const uint16_t tail_len = static_cast<uint16_t>(payload_len + BLE_BRIDGE_TRAILER_LEN);
+    if (HAL_UART_Receive(huart_, &rx_buf[3], tail_len, kRxPayloadTimeoutMs) != HAL_OK) {
+        return false;
+    }
+
+    const size_t total_len = BLE_BRIDGE_OVERHEAD_LEN + static_cast<size_t>(payload_len);
+    return ble_bridge_decode(rx_buf, total_len, &out_rsp) == BLE_DECODE_OK;
+}
+
+BleUart::TransactResult BleUart::transactOnce(const uint8_t* tx_frame,
+                                              size_t tx_len,
+                                              uint8_t expected_rsp_cmd,
+                                              ble_bridge_frame_t& out_rsp) {
+    (void)waitForTxComplete(kTxCompleteTimeoutMs);
+    std::memcpy(dma_buf_, tx_frame, tx_len);
+
+    setUartEnabled(true);
+    __HAL_UART_CLEAR_OREFLAG(huart_);
+    pulseWakeup();
+
+    TransactResult result = TransactResult::Failed;
+    if (waitForReady(kReadyTimeoutMs)) {
+        const HAL_StatusTypeDef rc =
+            HAL_UART_Transmit_DMA(huart_, dma_buf_, static_cast<uint16_t>(tx_len));
+        if ((rc == HAL_OK) && waitForTxComplete(kTxCompleteTimeoutMs)) {
+            if (receiveResponse(out_rsp, kAckTimeoutMs)) {
+                if (out_rsp.cmd == expected_rsp_cmd) {
+                    if ((expected_rsp_cmd != BLE_RSP_ACK) ||
+                        ((out_rsp.len == BLE_RSP_ACK_PAYLOAD_LEN) &&
+                         (out_rsp.payload[1] == BLE_STATUS_OK))) {
+                        result = TransactResult::Ok;
+                    }
+                } else if ((out_rsp.cmd == BLE_RSP_NACK) &&
+                           (out_rsp.len == BLE_RSP_ACK_PAYLOAD_LEN) &&
+                           (out_rsp.payload[1] == BLE_ERR_CRC)) {
+                    result = TransactResult::NackCrc;
+                }
+            }
+        }
+    }
+
+    /* Immediately isolate UART lines so STM32 can return to STOP (~20-25 ms total awake). */
+    setUartEnabled(false);
+    return result;
+}
+
+bool BleUart::transactWithRecovery(const uint8_t* tx_frame,
+                                   size_t tx_len,
+                                   uint8_t expected_rsp_cmd,
+                                   ble_bridge_frame_t& out_rsp) {
+    const TransactResult first = transactOnce(tx_frame, tx_len, expected_rsp_cmd, out_rsp);
+    if (first == TransactResult::Ok) {
+        consecutive_failures_ = 0u;
+        return true;
+    }
+
+    ++tx_error_count_;
+    ++consecutive_failures_;
+
+    /* Transient UART CRC error: retry once immediately without resetting nRF. */
+    if (first == TransactResult::NackCrc) {
+        if (transactOnce(tx_frame, tx_len, expected_rsp_cmd, out_rsp) == TransactResult::Ok) {
+            consecutive_failures_ = 0u;
+            return true;
+        }
+        ++tx_error_count_;
+        ++consecutive_failures_;
+    }
+
+    /* After 2 consecutive failures, hard-reset nRF52805 and retry once. */
+    if (consecutive_failures_ >= kResetFailureThreshold) {
+        hardReset();
+        consecutive_failures_ = 0u;
+        if (transactOnce(tx_frame, tx_len, expected_rsp_cmd, out_rsp) == TransactResult::Ok) {
+            return true;
+        }
+        ++tx_error_count_;
+        ++consecutive_failures_;
+    }
+
+    return false;
+}
+
 bool BleUart::transmitFrame(const uint8_t* frame, size_t len) {
-    if ((huart_ == nullptr) || (frame == nullptr) || (len == 0u) || (len > kMaxFrameSize)) {
+    if ((huart_ == nullptr) || (frame == nullptr) ||
+        (len < BLE_BRIDGE_OVERHEAD_LEN) || (len > kMaxFrameSize)) {
         return false;
     }
 
@@ -90,18 +231,41 @@ bool BleUart::transmitFrame(const uint8_t* frame, size_t len) {
         return false;
     }
 
-    (void)waitForTxComplete(kTxCompleteTimeoutMs);
-    std::memcpy(dma_buf_, frame, len);
+    ble_bridge_frame_t rsp{};
+    return transactWithRecovery(frame, len, BLE_RSP_ACK, rsp);
+}
 
-    setUartEnabled(true);
-    wakeupModule();
+bool BleUart::queryModuleInfo(domain::ports::BleModuleInfo& out) {
+    if (huart_ == nullptr) {
+        return false;
+    }
 
-    const HAL_StatusTypeDef rc = HAL_UART_Transmit_DMA(huart_, dma_buf_, static_cast<uint16_t>(len));
-    const bool completed = (rc == HAL_OK) && waitForTxComplete(kTxCompleteTimeoutMs);
-    osDelay(kPostTxSettleMs);
-    setUartEnabled(false);
+    rtos::LockGuard lock(tx_mutex_);
+    if (!lock.isLocked()) {
+        return false;
+    }
 
-    return completed;
+    uint8_t req[BLE_BRIDGE_OVERHEAD_LEN]{};
+    const size_t req_len = ble_bridge_encode(BLE_CMD_GET_INFO, nullptr, 0u, req, sizeof(req));
+    if (req_len == 0u) {
+        return false;
+    }
+
+    ble_bridge_frame_t rsp{};
+    if (!transactWithRecovery(req, req_len, BLE_RSP_INFO, rsp)) {
+        return false;
+    }
+
+    ble_bridge_info_t parsed{};
+    if (ble_bridge_parse_info(rsp.payload, rsp.len, &parsed) == 0) {
+        return false;
+    }
+
+    out.fw_major = parsed.fw_major;
+    out.fw_minor = parsed.fw_minor;
+    out.fw_patch = parsed.fw_patch;
+    std::memcpy(out.mac.data(), parsed.mac, out.mac.size());
+    return true;
 }
 
 } // namespace bsp

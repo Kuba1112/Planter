@@ -25,6 +25,11 @@ DECLARE_FAKE_VOID_FUNC(HAL_NVIC_ClearPendingIRQ, int);
 DECLARE_FAKE_VOID_FUNC(HAL_SuspendTick);
 DECLARE_FAKE_VOID_FUNC(HAL_ResumeTick);
 DECLARE_FAKE_VOID_FUNC(HAL_PWR_EnterSTOPMode, uint32_t, uint8_t);
+DECLARE_FAKE_VOID_FUNC(HAL_PWR_EnableBkUpAccess);
+DECLARE_FAKE_VALUE_FUNC(uint32_t, HAL_RTCEx_BKUPRead, RTC_HandleTypeDef*, uint32_t);
+DECLARE_FAKE_VOID_FUNC(HAL_RTCEx_BKUPWrite, RTC_HandleTypeDef*, uint32_t, uint32_t);
+DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Transmit_DMA, UART_HandleTypeDef*, const uint8_t*, uint16_t);
+DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Receive, UART_HandleTypeDef*, uint8_t*, uint16_t, uint32_t);
 
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Init, I2C_HandleTypeDef*);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_DeInit, I2C_HandleTypeDef*);

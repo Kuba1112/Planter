@@ -1,40 +1,35 @@
 /**
  * @file    main.c
- * @brief   Zephyr firmware for Nordic nRF52805 acting as UART to BTHome BLE Broadcaster
- * @details Receives encrypted BTHome v2 frame over UART from STM32, broadcasts BLE advertisement,
- *          and sleeps in System OFF mode (0.3 uA) until next RF_WAKEUP pulse.
+ * @brief   Zephyr firmware for Nordic nRF52805 acting as low-power UART <-> BTHome BLE Bridge
+ * @details Hardware WDT (2 s, halts automatically in System OFF), interrupt-driven UART RX,
+ *          low-power READY (0xA5) + early ACK handshake before BLE advertising burst, and
+ *          factory-unique static random MAC derived from NRF_FICR->DEVICEADDR.
  */
 
 #include <zephyr/kernel.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/gap.h>
-#include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/uart.h>
+#include <zephyr/drivers/watchdog.h>
 #include <zephyr/sys/poweroff.h>
+#include <zephyr/sys/ring_buffer.h>
+#include <nrfx.h>
 #include <string.h>
 
-#define BLE_UART_START_BYTE   0xAA
-#define BLE_UART_STOP_BYTE    0x55
-#define MAX_PAYLOAD_LEN       32
-// Generous window for the START byte: the module is polling well before the STM32
-// transmits, so the exact boot timing of either side does not have to line up.
-#define UART_TIMEOUT_MS       800
-// How long one telemetry burst is advertised. At a 20-25 ms interval this gives
-// ~6 advertising events (each on channels 37/38/39), enough for Home Assistant
-// scanners / ESPHome proxies to catch it reliably while keeping the radio-on time short.
-#define ADV_BURST_MS          150
+#include "ble_bridge_protocol.h"
 
-// Must be identical to BTHOME_DEVICE_MAC in the STM32 firmware (Planter/BLE/ble_bthome.c):
-// the STM32 builds the AES-CCM nonce from this address and Home Assistant builds it from
-// the address it actually receives the advert from. E8:.. has the two top bits set, so it
-// is a valid BLE static random address. bt_addr_t stores it little-endian (reversed).
-static const bt_addr_le_t bthome_addr = {
-    .type = BT_ADDR_LE_RANDOM,
-    .a = { .val = { 0x03, 0x02, 0x01, 0xE2, 0xE1, 0xE8 } }, // E8:E1:E2:01:02:03
-};
+#define NRF_FW_VERSION_MAJOR  1u
+#define NRF_FW_VERSION_MINOR  1u
+#define NRF_FW_VERSION_PATCH  0u
 
-// DeviceTree nodes
-static const struct device *uart_dev = DEVICE_DT_GET(DT_NODELABEL(uart0));
+#define WDT_TIMEOUT_MS        2000u
+#define UART_START_TIMEOUT_MS 350u
+#define UART_BYTE_TIMEOUT_MS  20u
+#define ADV_BURST_MS          150u
+
+static const struct device *const uart_dev = DEVICE_DT_GET(DT_NODELABEL(uart0));
+static const struct device *const wdt_dev  = DEVICE_DT_GET(DT_NODELABEL(wdt0));
 
 #if DT_NODE_EXISTS(DT_ALIAS(wakeup_pin))
 static const struct gpio_dt_spec wakeup_spec = GPIO_DT_SPEC_GET(DT_ALIAS(wakeup_pin), gpios);
@@ -44,79 +39,198 @@ static const struct gpio_dt_spec wakeup_spec = GPIO_DT_SPEC_GET(DT_ALIAS(wakeup_
 static const struct gpio_dt_spec indicator_spec = GPIO_DT_SPEC_GET(DT_ALIAS(indicator_led), gpios);
 #endif
 
-static uint8_t Calculate_CRC8(const uint8_t *data, uint8_t len) {
-    uint8_t crc = 0x00;
-    for (uint8_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (uint8_t j = 0; j < 8; j++) {
-            if (crc & 0x80) {
-                crc = (crc << 1) ^ 0x07;
-            } else {
-                crc <<= 1;
-            }
+/* Interrupt-driven UART RX ring buffer (eliminates 100% CPU busy-wait polling) */
+RING_BUF_DECLARE(rx_ring, 64u);
+K_SEM_DEFINE(rx_sem, 0u, 64u);
+
+static void uart_rx_isr(const struct device *dev, void *user_data) {
+    ARG_UNUSED(user_data);
+
+    if (!uart_irq_update(dev)) {
+        return;
+    }
+
+    while (uart_irq_rx_ready(dev)) {
+        uint8_t chunk[16];
+        const int n = uart_fifo_read(dev, chunk, sizeof(chunk));
+        if (n <= 0) {
+            break;
+        }
+        const uint32_t put = ring_buf_put(&rx_ring, chunk, (uint32_t)n);
+        for (uint32_t i = 0u; i < put; ++i) {
+            k_sem_give(&rx_sem);
         }
     }
-    return crc;
 }
 
-static int Read_Byte_Timeout(const struct device *dev, uint8_t *byte, uint32_t timeout_ms) {
-    uint32_t start = k_uptime_get_32();
-    while ((k_uptime_get_32() - start) < timeout_ms) {
-        if (uart_poll_in(dev, byte) == 0) {
-            return 0; // Success
-        }
-        // Must stay well below one byte time (~87 us at 115200 baud), otherwise
-        // the poll falls behind the incoming frame and bytes are lost.
-        k_busy_wait(5);
+static int read_byte_timeout(uint8_t *out, uint32_t timeout_ms) {
+    if (ring_buf_get(&rx_ring, out, 1u) == 1u) {
+        return 0;
     }
-    return -ETIMEDOUT;
+    if (k_sem_take(&rx_sem, K_MSEC(timeout_ms)) != 0) {
+        return -ETIMEDOUT;
+    }
+    return (ring_buf_get(&rx_ring, out, 1u) == 1u) ? 0 : -ETIMEDOUT;
 }
 
-static int Receive_BTHome_Frame(const struct device *dev, uint8_t *payload_out, uint8_t *len_out) {
-    uint8_t b = 0;
+static void uart_send_bytes(const uint8_t *buf, size_t len) {
+    for (size_t i = 0u; i < len; ++i) {
+        uart_poll_out(uart_dev, buf[i]);
+    }
+}
 
-    // 1. Wait for START byte (0xAA)
-    if (Read_Byte_Timeout(dev, &b, UART_TIMEOUT_MS) != 0 || b != BLE_UART_START_BYTE) {
-        return -1;
+static void send_ack_or_nack(uint8_t rsp_cmd, uint8_t orig_cmd, uint8_t status) {
+    const uint8_t payload[BLE_RSP_ACK_PAYLOAD_LEN] = {orig_cmd, status};
+    uint8_t frame[BLE_BRIDGE_OVERHEAD_LEN + BLE_RSP_ACK_PAYLOAD_LEN];
+    const size_t n = ble_bridge_encode(rsp_cmd, payload, sizeof(payload), frame, sizeof(frame));
+    if (n > 0u) {
+        uart_send_bytes(frame, n);
+    }
+}
+
+static void derive_factory_mac(uint8_t mac_be[6], bt_addr_le_t *bt_addr) {
+    /* Read factory-programmed 48-bit random ID from nRF52805 FICR. */
+    const uint32_t lo = NRF_FICR->DEVICEADDR[0];
+    const uint32_t hi = NRF_FICR->DEVICEADDR[1];
+
+    /* Big-endian MSB-first (matches STM32 BTHome v2 AES-CCM nonce order).
+     * Force top 2 bits = 11b per Bluetooth Core Spec for Static Random Address. */
+    mac_be[0] = (uint8_t)(((hi >> 8u) & 0xFFu) | 0xC0u);
+    mac_be[1] = (uint8_t)(hi & 0xFFu);
+    mac_be[2] = (uint8_t)((lo >> 24u) & 0xFFu);
+    mac_be[3] = (uint8_t)((lo >> 16u) & 0xFFu);
+    mac_be[4] = (uint8_t)((lo >> 8u) & 0xFFu);
+    mac_be[5] = (uint8_t)(lo & 0xFFu);
+
+    /* Zephyr bt_addr_le_t stores BLE address little-endian (LSB-first). */
+    bt_addr->type = BT_ADDR_LE_RANDOM;
+    for (size_t i = 0u; i < 6u; ++i) {
+        bt_addr->a.val[i] = mac_be[5u - i];
+    }
+}
+
+static int receive_command_frame(ble_bridge_frame_t *out_frame, uint8_t *out_err_code) {
+    uint8_t raw[BLE_BRIDGE_MAX_FRAME_LEN];
+    uint8_t b = 0u;
+
+    /* 1. Wait for START byte (0xAA), ignoring any leading noise byte. */
+    const int64_t deadline = k_uptime_get() + UART_START_TIMEOUT_MS;
+    bool got_start = false;
+    while (k_uptime_get() < deadline) {
+        const int64_t rem = deadline - k_uptime_get();
+        if (rem <= 0) {
+            break;
+        }
+        if (read_byte_timeout(&b, (uint32_t)rem) != 0) {
+            break;
+        }
+        if (b == BLE_BRIDGE_START_BYTE) {
+            raw[0] = b;
+            got_start = true;
+            break;
+        }
+    }
+    if (!got_start) {
+        *out_err_code = BLE_ERR_LEN;
+        return -ETIMEDOUT;
     }
 
-    // 2. Read length
-    uint8_t payload_len = 0;
-    if (Read_Byte_Timeout(dev, &payload_len, 10) != 0 || payload_len == 0 || payload_len > MAX_PAYLOAD_LEN) {
-        return -2;
+    /* 2. Read CMD and LEN */
+    if ((read_byte_timeout(&raw[1], UART_BYTE_TIMEOUT_MS) != 0) ||
+        (read_byte_timeout(&raw[2], UART_BYTE_TIMEOUT_MS) != 0)) {
+        *out_err_code = BLE_ERR_LEN;
+        return -ETIMEDOUT;
     }
 
-    // 3. Read payload bytes
-    for (uint8_t i = 0; i < payload_len; i++) {
-        if (Read_Byte_Timeout(dev, &payload_out[i], 10) != 0) {
-            return -3;
+    const uint8_t payload_len = raw[2];
+    if (payload_len > BLE_BRIDGE_MAX_PAYLOAD) {
+        *out_err_code = BLE_ERR_LEN;
+        return -EMSGSIZE;
+    }
+
+    /* 3. Read PAYLOAD + CRC8 + STOP */
+    const size_t tail_len = (size_t)payload_len + BLE_BRIDGE_TRAILER_LEN;
+    for (size_t i = 0u; i < tail_len; ++i) {
+        if (read_byte_timeout(&raw[3u + i], UART_BYTE_TIMEOUT_MS) != 0) {
+            *out_err_code = BLE_ERR_LEN;
+            return -ETIMEDOUT;
         }
     }
 
-    // 4. Read CRC8
-    uint8_t received_crc = 0;
-    if (Read_Byte_Timeout(dev, &received_crc, 10) != 0) {
-        return -4;
+    const size_t total_len = BLE_BRIDGE_OVERHEAD_LEN + (size_t)payload_len;
+    const int rc = ble_bridge_decode(raw, total_len, out_frame);
+    if (rc != BLE_DECODE_OK) {
+        *out_err_code = (rc == BLE_DECODE_ERR_CRC) ? BLE_ERR_CRC : BLE_ERR_LEN;
+        return -EBADMSG;
     }
 
-    // 5. Read STOP byte (0x55)
-    uint8_t stop_byte = 0;
-    if (Read_Byte_Timeout(dev, &stop_byte, 10) != 0 || stop_byte != BLE_UART_STOP_BYTE) {
-        return -5;
-    }
-
-    // 6. Verify checksum
-    uint8_t calculated_crc = Calculate_CRC8(payload_out, payload_len);
-    if (received_crc != calculated_crc) {
-        return -6; // CRC error
-    }
-
-    *len_out = payload_len;
+    *out_err_code = BLE_STATUS_OK;
     return 0;
 }
 
+static void broadcast_bthome(const bt_addr_le_t *addr,
+                             const uint8_t *payload,
+                             uint8_t payload_len,
+                             int wdt_channel) {
+    if (bt_id_create((bt_addr_le_t *)addr, NULL) < 0 || bt_enable(NULL) != 0) {
+        return;
+    }
+
+    if ((wdt_channel >= 0) && device_is_ready(wdt_dev)) {
+        (void)wdt_feed(wdt_dev, wdt_channel);
+    }
+
+    uint8_t svc_data[BLE_BRIDGE_MAX_PAYLOAD + 2u];
+    svc_data[0] = 0xD2u; /* BTHome Service UUID 0xFCD2 (little-endian) */
+    svc_data[1] = 0xFCu;
+    if (payload_len > 0u) {
+        memcpy(&svc_data[2], payload, payload_len);
+    }
+
+    static const char dev_name[] = "PLNT";
+    struct bt_data ad[] = {
+        BT_DATA(BT_DATA_SVC_DATA16, svc_data, (size_t)payload_len + 2u),
+        BT_DATA(BT_DATA_NAME_COMPLETE, dev_name, sizeof(dev_name) - 1u),
+    };
+
+    struct bt_le_adv_param adv_param = {
+        .id = BT_ID_DEFAULT,
+        .sid = 0u,
+        .secondary_max_skip = 0u,
+        .options = BT_LE_ADV_OPT_USE_IDENTITY,
+        .interval_min = BT_GAP_ADV_FAST_INT_MIN_2, /* ~20 ms */
+        .interval_max = BT_GAP_ADV_FAST_INT_MAX_2, /* ~25 ms */
+    };
+
+    if (bt_le_adv_start(&adv_param, ad, ARRAY_SIZE(ad), NULL, 0u) == 0) {
+#if DT_NODE_EXISTS(DT_ALIAS(indicator_led))
+        gpio_pin_set_dt(&indicator_spec, 1);
+#endif
+        k_msleep(ADV_BURST_MS);
+        (void)bt_le_adv_stop();
+#if DT_NODE_EXISTS(DT_ALIAS(indicator_led))
+        gpio_pin_set_dt(&indicator_spec, 0);
+#endif
+    }
+}
+
 int main(void) {
-    // 1. Configure WAKEUP pin to wake from System OFF on rising edge (Active-High)
+    /* 1. Arm hardware WDT (2 s): protects battery if BLE/radio ever hangs;
+     *    nRF52805 WDT automatically stops in System OFF (0.3 uA preserved). */
+    int wdt_channel = -1;
+    if (device_is_ready(wdt_dev)) {
+        const struct wdt_timeout_cfg wdt_cfg = {
+            .window = {.min = 0u, .max = WDT_TIMEOUT_MS},
+            .callback = NULL,
+            .flags = WDT_FLAG_RESET_SOC,
+        };
+        wdt_channel = wdt_install_timeout(wdt_dev, &wdt_cfg);
+        if (wdt_channel >= 0) {
+            (void)wdt_setup(wdt_dev, WDT_OPT_PAUSE_HALTED_BY_DBG);
+        }
+    }
+
+    /* 2. Configure WAKEUP pin (Active-High wake from System OFF) and LED */
 #if DT_NODE_EXISTS(DT_ALIAS(wakeup_pin))
     if (device_is_ready(wakeup_spec.port)) {
         gpio_pin_configure_dt(&wakeup_spec, GPIO_INPUT);
@@ -130,68 +244,72 @@ int main(void) {
     }
 #endif
 
-    // 2. Receive the UART telemetry frame FIRST.
-    // Waking from System OFF is a full reset, so the STM32 starts transmitting only
-    // a few hundred ms after its wakeup pulse. bt_enable() takes tens of ms, so it
-    // must not run before the UART is being polled or the frame would be missed.
-    uint8_t bthome_payload[MAX_PAYLOAD_LEN];
-    uint8_t payload_len = 0;
+    uint8_t mac_be[6];
+    bt_addr_le_t device_addr;
+    derive_factory_mac(mac_be, &device_addr);
 
-    if (device_is_ready(uart_dev) &&
-        Receive_BTHome_Frame(uart_dev, bthome_payload, &payload_len) == 0) {
+    /* 3. Enable interrupt-driven UART RX and signal READY (0xA5) immediately to STM32 */
+    if (device_is_ready(uart_dev)) {
+        ring_buf_reset(&rx_ring);
+        k_sem_reset(&rx_sem);
+        uart_irq_callback_set(uart_dev, uart_rx_isr);
+        uart_irq_rx_enable(uart_dev);
 
-        // 3. Frame received - set the fixed identity address (only possible before
-        //    bt_enable()), then bring up the Bluetooth Controller & Host
-        if (bt_id_create((bt_addr_le_t *)&bthome_addr, NULL) < 0 || bt_enable(NULL) != 0) {
-            sys_poweroff();
-            return 0;
+        uart_poll_out(uart_dev, BLE_BRIDGE_READY_BYTE);
+
+        ble_bridge_frame_t req;
+        uint8_t err_code = BLE_STATUS_OK;
+        const int rc = receive_command_frame(&req, &err_code);
+
+        if (rc == 0) {
+            if (req.cmd == BLE_CMD_SEND_BTHOME) {
+                /* Send early ACK BEFORE starting bt_enable() + 150 ms BLE burst so STM32
+                 * can immediately isolate UART and return to STOP mode (~20-25 ms awake). */
+                send_ack_or_nack(BLE_RSP_ACK, BLE_CMD_SEND_BTHOME, BLE_STATUS_OK);
+                k_msleep(1);
+                uart_irq_rx_disable(uart_dev);
+
+                broadcast_bthome(&device_addr, req.payload, req.len, wdt_channel);
+            } else if (req.cmd == BLE_CMD_GET_INFO) {
+                uint8_t info_payload[BLE_RSP_INFO_PAYLOAD_LEN];
+                info_payload[0] = NRF_FW_VERSION_MAJOR;
+                info_payload[1] = NRF_FW_VERSION_MINOR;
+                info_payload[2] = NRF_FW_VERSION_PATCH;
+                memcpy(&info_payload[3], mac_be, 6u);
+
+                uint8_t rsp[BLE_BRIDGE_OVERHEAD_LEN + BLE_RSP_INFO_PAYLOAD_LEN];
+                const size_t rsp_len = ble_bridge_encode(BLE_RSP_INFO,
+                                                         info_payload,
+                                                         sizeof(info_payload),
+                                                         rsp,
+                                                         sizeof(rsp));
+                if (rsp_len > 0u) {
+                    uart_send_bytes(rsp, rsp_len);
+                }
+                k_msleep(2);
+                uart_irq_rx_disable(uart_dev);
+            } else if (req.cmd == BLE_CMD_RF_TEST) {
+                send_ack_or_nack(BLE_RSP_ACK, BLE_CMD_RF_TEST, BLE_STATUS_OK);
+                k_msleep(1);
+                uart_irq_rx_disable(uart_dev);
+
+                const uint8_t dummy[1] = {0x40u};
+                broadcast_bthome(&device_addr, dummy, sizeof(dummy), wdt_channel);
+            } else {
+                send_ack_or_nack(BLE_RSP_NACK, req.cmd, BLE_ERR_UNKNOWN_CMD);
+                k_msleep(1);
+                uart_irq_rx_disable(uart_dev);
+            }
+        } else if (rc == -EBADMSG) {
+            send_ack_or_nack(BLE_RSP_NACK, 0x00u, err_code);
+            k_msleep(1);
+            uart_irq_rx_disable(uart_dev);
+        } else {
+            uart_irq_rx_disable(uart_dev);
         }
-
-        // 4. Construct BTHome BLE Service Data buffer:
-        // [UUID16 LSB (0xD2)] [UUID16 MSB (0xFC)] [BTHome Encrypted Frame (payload_len bytes)]
-        uint8_t svc_data[MAX_PAYLOAD_LEN + 2];
-        svc_data[0] = 0xD2; // BTHome Service UUID 0xFCD2 (little-endian)
-        svc_data[1] = 0xFC;
-        memcpy(&svc_data[2], bthome_payload, payload_len);
-
-        // Legacy advertising payload is capped at 31 bytes. The BTHome service
-        // data element alone takes 24, so the Flags element (optional for a
-        // non-connectable beacon) is dropped to make room for a short name.
-        static const char dev_name[] = "PLNT";
-
-        struct bt_data ad[] = {
-            BT_DATA(BT_DATA_SVC_DATA16, svc_data, payload_len + 2),
-            BT_DATA(BT_DATA_NAME_COMPLETE, dev_name, sizeof(dev_name) - 1),
-        };
-
-        // 5. Broadcast BLE Non-connectable Advertisement on channels 37, 38, 39
-        struct bt_le_adv_param adv_param = {
-            .id = BT_ID_DEFAULT,
-            .sid = 0,
-            .secondary_max_skip = 0,
-            .options = BT_LE_ADV_OPT_USE_IDENTITY,
-            .interval_min = BT_GAP_ADV_FAST_INT_MIN_2, // ~20ms
-            .interval_max = BT_GAP_ADV_FAST_INT_MAX_2, // ~25ms
-        };
-
-        if (bt_le_adv_start(&adv_param, ad, ARRAY_SIZE(ad), NULL, 0) == 0) {
-#if DT_NODE_EXISTS(DT_ALIAS(indicator_led))
-            gpio_pin_set_dt(&indicator_spec, 1); // short "packet transmitted" blink
-#endif
-            k_msleep(ADV_BURST_MS);
-            bt_le_adv_stop();
-#if DT_NODE_EXISTS(DT_ALIAS(indicator_led))
-            gpio_pin_set_dt(&indicator_spec, 0);
-#endif
-        }
-        // No bt_disable(): System OFF powers the radio down and waking up is a full
-        // reset anyway. A hang in bt_disable() would leave the module unable to sleep
-        // and therefore unable to ever be woken again.
     }
 
-    // 6. Put nRF52805 into System OFF sleep (0.3 uA)
-    // Next RF_WAKEUP pulse from STM32 will wake the CPU from reset vector
+    /* 4. Enter System OFF deep sleep (0.3 uA; WDT halts automatically) */
     sys_poweroff();
-
     return 0;
 }

@@ -2,6 +2,7 @@
 
 extern "C" {
 
+GPIO_TypeDef g_stub_gpioa{};
 GPIO_TypeDef g_stub_gpiob{};
 GPIO_TypeDef g_stub_gpioc{};
 GPIO_TypeDef g_stub_gpiod{};
@@ -24,6 +25,11 @@ DEFINE_FAKE_VOID_FUNC(HAL_NVIC_ClearPendingIRQ, int);
 DEFINE_FAKE_VOID_FUNC(HAL_SuspendTick);
 DEFINE_FAKE_VOID_FUNC(HAL_ResumeTick);
 DEFINE_FAKE_VOID_FUNC(HAL_PWR_EnterSTOPMode, uint32_t, uint8_t);
+DEFINE_FAKE_VOID_FUNC(HAL_PWR_EnableBkUpAccess);
+DEFINE_FAKE_VALUE_FUNC(uint32_t, HAL_RTCEx_BKUPRead, RTC_HandleTypeDef*, uint32_t);
+DEFINE_FAKE_VOID_FUNC(HAL_RTCEx_BKUPWrite, RTC_HandleTypeDef*, uint32_t, uint32_t);
+DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Transmit_DMA, UART_HandleTypeDef*, const uint8_t*, uint16_t);
+DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_UART_Receive, UART_HandleTypeDef*, uint8_t*, uint16_t, uint32_t);
 
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Init, I2C_HandleTypeDef*);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_DeInit, I2C_HandleTypeDef*);
@@ -48,6 +54,7 @@ DEFINE_FAKE_VALUE_FUNC(osStatus_t, osDelay, uint32_t);
 namespace test_fakes {
 
 void resetHalFakes() {
+    g_stub_gpioa = GPIO_TypeDef{};
     g_stub_gpiob = GPIO_TypeDef{};
     g_stub_gpioc = GPIO_TypeDef{};
     g_stub_gpiod = GPIO_TypeDef{};
@@ -72,6 +79,11 @@ void resetHalFakes() {
     RESET_FAKE(HAL_SuspendTick);
     RESET_FAKE(HAL_ResumeTick);
     RESET_FAKE(HAL_PWR_EnterSTOPMode);
+    RESET_FAKE(HAL_PWR_EnableBkUpAccess);
+    RESET_FAKE(HAL_RTCEx_BKUPRead);
+    RESET_FAKE(HAL_RTCEx_BKUPWrite);
+    RESET_FAKE(HAL_UART_Transmit_DMA);
+    RESET_FAKE(HAL_UART_Receive);
 
     RESET_FAKE(HAL_I2C_Init);
     RESET_FAKE(HAL_I2C_DeInit);
@@ -114,6 +126,8 @@ void resetHalFakes() {
     HAL_FLASH_Lock_fake.return_val = HAL_OK;
     HAL_FLASHEx_Erase_fake.return_val = HAL_OK;
     HAL_FLASH_Program_fake.return_val = HAL_OK;
+    HAL_UART_Transmit_DMA_fake.return_val = HAL_OK;
+    HAL_UART_Receive_fake.return_val = HAL_OK;
 
     osDelay_fake.return_val = osOK;
 }

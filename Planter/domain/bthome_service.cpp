@@ -6,6 +6,7 @@
 #include "bthome_service.hpp"
 #include <cstring>
 #include "aes_ccm.h"
+#include "ble_bridge_protocol.h"
 
 namespace domain {
 
@@ -15,8 +16,6 @@ constexpr uint8_t kBthomeIdBattery       = 0x01u;
 constexpr uint8_t kBthomeIdTemp          = 0x02u;
 constexpr uint8_t kBthomeIdHumidity      = 0x03u;
 constexpr uint8_t kBthomeIdSoilMoisture  = 0x14u;
-constexpr uint8_t kUartStartByte         = 0xAAu;
-constexpr uint8_t kUartStopByte          = 0x55u;
 } // namespace
 
 BthomeService::BthomeService(ports::IBleTransport& uart,
@@ -30,22 +29,25 @@ BthomeService::BthomeService(ports::IBleTransport& uart,
       bindkey_(bindkey),
       device_mac_(device_mac) {}
 
-uint8_t BthomeService::crc8(const uint8_t* data, size_t len) {
-    uint8_t crc = 0x00u;
-    for (size_t i = 0u; i < len; ++i) {
-        crc ^= data[i];
-        for (uint8_t bit = 0u; bit < 8u; ++bit) {
-            crc = ((crc & 0x80u) != 0u) ? static_cast<uint8_t>((crc << 1u) ^ 0x07u)
-                                        : static_cast<uint8_t>(crc << 1u);
-        }
-    }
-    return crc;
+void BthomeService::setDeviceMac(const std::array<uint8_t, 6>& mac) {
+    rtos::LockGuard lock(counter_mutex_);
+    device_mac_ = mac;
 }
 
 void BthomeService::init() {
     uart_.init();
 
+    ports::BleModuleInfo info{};
+    const bool got_info = uart_.queryModuleInfo(info);
+
     rtos::LockGuard lock(counter_mutex_);
+    if (got_info) {
+        module_info_ = info;
+        if (ble_bridge_mac_is_valid_static_random(info.mac.data()) != 0) {
+            device_mac_ = info.mac;
+        }
+    }
+
     const uint32_t bkp_counter = uart_.readBackupCounter();
     const uint32_t flash_counter = settings_.bleEpoch();
 
@@ -131,15 +133,16 @@ bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
     std::memcpy(&adv[adv_len], mic, BTHOME_MIC_LEN);
     adv_len += BTHOME_MIC_LEN;
 
-    /* 5. Wrap in UART frame: [0xAA][LEN][ADV...][CRC8][0x55] */
+    /* 5. Wrap in bidirectional bridge frame: [0xAA][CMD=SEND_BTHOME][LEN][ADV...][CRC8][0x55] */
     uint8_t frame[ports::IBleTransport::kMaxFrameSize]{};
-    size_t frame_len = 0u;
-    frame[frame_len++] = kUartStartByte;
-    frame[frame_len++] = static_cast<uint8_t>(adv_len);
-    std::memcpy(&frame[frame_len], adv, adv_len);
-    frame_len += adv_len;
-    frame[frame_len++] = crc8(adv, adv_len);
-    frame[frame_len++] = kUartStopByte;
+    const size_t frame_len = ble_bridge_encode(BLE_CMD_SEND_BTHOME,
+                                               adv,
+                                               static_cast<uint8_t>(adv_len),
+                                               frame,
+                                               sizeof(frame));
+    if (frame_len == 0u) {
+        return false;
+    }
 
     return uart_.transmitFrame(frame, frame_len);
 }

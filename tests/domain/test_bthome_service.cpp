@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "aes.h"
+#include "ble_bridge_protocol.h"
 #include "bthome_service.hpp"
 #include "mocks/bsp_mocks.hpp"
 #include "mutex.hpp"
@@ -100,6 +101,7 @@ TEST_F(BthomeServiceTest, InitJumpsAheadWhenBackupCounterLost) {
 
     domain::ports::PersistedRecord saved{};
     EXPECT_CALL(ble_, init());
+    EXPECT_CALL(ble_, queryModuleInfo(_)).WillOnce(Return(false));
     EXPECT_CALL(ble_, readBackupCounter()).WillOnce(Return(0u));
     // Jumps to flash_counter + 1000 = 3000, saves next epoch = 4000
     EXPECT_CALL(ble_, writeBackupCounter(3000u));
@@ -118,6 +120,7 @@ TEST_F(BthomeServiceTest, InitPreservesHigherBackupCounterWithoutFlashErase) {
     settings_.load(0u);
 
     EXPECT_CALL(ble_, init());
+    EXPECT_CALL(ble_, queryModuleInfo(_)).WillOnce(Return(false));
     EXPECT_CALL(ble_, readBackupCounter()).WillOnce(Return(2500u));
     // No writeBackupCounter or flash.save expected during init
     EXPECT_CALL(flash_, save(_)).Times(0);
@@ -130,6 +133,7 @@ TEST_F(BthomeServiceTest, SendTelemetryBuildsValidEncryptedUartFrameIncludingNeg
     settings_.load(0u);
 
     EXPECT_CALL(ble_, init());
+    EXPECT_CALL(ble_, queryModuleInfo(_)).WillOnce(Return(false));
     EXPECT_CALL(ble_, readBackupCounter()).WillOnce(Return(0u));
     EXPECT_CALL(ble_, writeBackupCounter(1000u));
     EXPECT_CALL(flash_, save(_)).WillOnce(Return(true));
@@ -151,15 +155,15 @@ TEST_F(BthomeServiceTest, SendTelemetryBuildsValidEncryptedUartFrameIncludingNeg
 
     ASSERT_TRUE(service_.sendTelemetry(snap));
 
-    // UART framing: [0xAA][LEN][ADV...][CRC8][0x55]
-    // ADV: [0x41 header (1)] [encrypted payload (11)] [counter (4)] [MIC (4)] = 20 bytes
-    ASSERT_EQ(captured_frame.size(), 24u);
-    EXPECT_EQ(captured_frame.front(), 0xAAu);
-    EXPECT_EQ(captured_frame[1], 20u);
-    EXPECT_EQ(captured_frame.back(), 0x55u);
+    // Bridge framing: [0xAA][CMD=0x01][LEN=20][ADV...][CRC8][0x55] = 25 bytes
+    ASSERT_EQ(captured_frame.size(), 25u);
+    ble_bridge_frame_t decoded{};
+    ASSERT_EQ(ble_bridge_decode(captured_frame.data(), captured_frame.size(), &decoded), BLE_DECODE_OK);
+    EXPECT_EQ(decoded.cmd, BLE_CMD_SEND_BTHOME);
+    ASSERT_EQ(decoded.len, 20u);
 
-    const uint8_t* adv = &captured_frame[2];
-    EXPECT_EQ(captured_frame[22], computeCrc8(adv, 20u));
+    const uint8_t* adv = decoded.payload;
+    EXPECT_EQ(captured_frame[23], computeCrc8(&captured_frame[1], 22u));
     EXPECT_EQ(adv[0], 0x41u);
 
     const uint32_t pkt_counter = static_cast<uint32_t>(adv[12]) |
@@ -199,6 +203,7 @@ TEST_F(BthomeServiceTest, PersistsNextEpochToFlashWhenCounterReachesBoundary) {
     // Start 1 packet below flash_epoch boundary: bkp = 1999 (wait: bkp <= flash -> jumps to 3000, epoch 4000).
     // Use bkp = 2001 > flash(2000) -> counter_=2001, flash_epoch_=3001; or test after 1000 sends.
     EXPECT_CALL(ble_, init());
+    EXPECT_CALL(ble_, queryModuleInfo(_)).WillOnce(Return(false));
     EXPECT_CALL(ble_, readBackupCounter()).WillOnce(Return(2001u));
     service_.init();
 
@@ -215,6 +220,28 @@ TEST_F(BthomeServiceTest, PersistsNextEpochToFlashWhenCounterReachesBoundary) {
         ASSERT_TRUE(service_.sendTelemetry(snap));
     }
     EXPECT_EQ(saved.ble_counter_epoch, 4001u);
+}
+
+TEST_F(BthomeServiceTest, InitAdoptsFactoryMacReportedByNrfGetInfo) {
+    EXPECT_CALL(flash_, load(_)).WillOnce(Return(false));
+    settings_.load(0u);
+
+    domain::ports::BleModuleInfo nrf_info{};
+    nrf_info.fw_major = 1u;
+    nrf_info.fw_minor = 1u;
+    nrf_info.fw_patch = 0u;
+    nrf_info.mac = {0xD4u, 0xAAu, 0xBBu, 0xCCu, 0xDDu, 0xEEu};
+
+    EXPECT_CALL(ble_, init());
+    EXPECT_CALL(ble_, queryModuleInfo(_)).WillOnce(DoAll(SetArgReferee<0>(nrf_info), Return(true)));
+    EXPECT_CALL(ble_, readBackupCounter()).WillOnce(Return(0u));
+    EXPECT_CALL(ble_, writeBackupCounter(1000u));
+    EXPECT_CALL(flash_, save(_)).WillOnce(Return(true));
+    service_.init();
+
+    EXPECT_EQ(service_.deviceMac(), nrf_info.mac);
+    EXPECT_EQ(service_.moduleInfo().fw_major, 1u);
+    EXPECT_EQ(service_.moduleInfo().fw_minor, 1u);
 }
 
 } // namespace

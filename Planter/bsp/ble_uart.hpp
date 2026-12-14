@@ -1,6 +1,7 @@
 /**
  * @file ble_uart.hpp
- * @brief STM32 UART DMA transport and GPIO power/wakeup control for nRF52805 BLE module.
+ * @brief STM32 UART DMA transport, low-power READY + early ACK handshake, and auto-recovery
+ *        for the nRF52805 BLE bridge module.
  */
 
 #ifndef PLANTER_BSP_BLE_UART_HPP_
@@ -8,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "ble_bridge_protocol.h"
 #include "main.h"
 #include "mutex.hpp"
 #include "ports/i_ble_transport.hpp"
@@ -15,11 +17,12 @@
 namespace bsp {
 
 /**
- * @brief Manages UART DMA transmission, RF control pins, and RTC backup counter registers.
+ * @brief Manages UART DMA TX/RX handshake, RF control pins, recovery resets, and RTC backup counter.
  */
 class BleUart final : public domain::ports::IBleTransport {
 public:
     using domain::ports::IBleTransport::kMaxFrameSize;
+    static constexpr uint8_t kResetFailureThreshold = 2u;
 
     BleUart(UART_HandleTypeDef* huart,
             RTC_HandleTypeDef* hrtc,
@@ -38,22 +41,55 @@ public:
     void writeBackupCounter(uint32_t value) const override;
 
     /**
-     * @brief Enable UART lines, wake nRF52805, transmit frame via DMA, wait, and isolate UART.
-     * @param frame Pointer to complete UART frame bytes.
-     * @param len   Frame length in bytes (1..kMaxFrameSize).
-     * @return true if DMA transmission started and completed cleanly.
+     * @brief Wake nRF52805, wait for READY (0xA5), transmit command frame, verify early ACK,
+     *        and immediately isolate UART. Automatically triggers hardReset() after 2 failures.
+     * @param frame Pointer to complete encoded bridge frame bytes.
+     * @param len   Frame length in bytes (BLE_BRIDGE_OVERHEAD_LEN..kMaxFrameSize).
+     * @return true if nRF52805 acknowledged the frame with BLE_STATUS_OK.
      */
     bool transmitFrame(const uint8_t* frame, size_t len) override;
 
+    /**
+     * @brief Query nRF52805 FW version and factory FICR static random MAC via BLE_CMD_GET_INFO.
+     * @param out Populated with version and 6-byte MSB-first MAC on success.
+     * @return true if valid BLE_RSP_INFO was received.
+     */
+    bool queryModuleInfo(domain::ports::BleModuleInfo& out) override;
+
+    /** @return Total failed UART/ACK transactions since boot. */
+    uint32_t txErrorCount() const { return tx_error_count_; }
+
+    /** @return Number of automatic RF_RST hard resets triggered since boot. */
+    uint32_t resetCount() const { return reset_count_; }
+
 private:
+    enum class TransactResult : uint8_t {
+        Ok = 0,
+        NackCrc,
+        Failed
+    };
+
     void setUartEnabled(bool enable);
-    void wakeupModule();
+    void pulseWakeup();
+    bool waitForReady(uint32_t timeout_ms);
     bool waitForTxComplete(uint32_t timeout_ms);
+    bool receiveResponse(ble_bridge_frame_t& out_rsp, uint32_t timeout_ms);
+    TransactResult transactOnce(const uint8_t* tx_frame,
+                                size_t tx_len,
+                                uint8_t expected_rsp_cmd,
+                                ble_bridge_frame_t& out_rsp);
+    bool transactWithRecovery(const uint8_t* tx_frame,
+                              size_t tx_len,
+                              uint8_t expected_rsp_cmd,
+                              ble_bridge_frame_t& out_rsp);
 
     UART_HandleTypeDef* huart_;
     RTC_HandleTypeDef* hrtc_;
     rtos::Mutex& tx_mutex_;
     uint8_t dma_buf_[kMaxFrameSize]{};
+    uint8_t consecutive_failures_{0u};
+    uint32_t tx_error_count_{0u};
+    uint32_t reset_count_{0u};
 };
 
 } // namespace bsp

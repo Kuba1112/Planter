@@ -56,6 +56,7 @@ public:
     MOCK_METHOD(uint32_t, readBackupCounter, (), (const, override));
     MOCK_METHOD(void, writeBackupCounter, (uint32_t value), (const, override));
     MOCK_METHOD(bool, transmitFrame, (const uint8_t* frame, size_t len), (override));
+    MOCK_METHOD(bool, queryModuleInfo, (domain::ports::BleModuleInfo& out), (override));
 };
 
 class MockButtons : public domain::ports::IButtons {

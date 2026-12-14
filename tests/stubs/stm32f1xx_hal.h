@@ -45,9 +45,11 @@ typedef struct {
 #define GPIO_PIN_14          (1u << 14u)
 #define GPIO_PIN_15          (1u << 15u)
 
+extern GPIO_TypeDef g_stub_gpioa;
 extern GPIO_TypeDef g_stub_gpiob;
 extern GPIO_TypeDef g_stub_gpioc;
 extern GPIO_TypeDef g_stub_gpiod;
+#define GPIOA (&g_stub_gpioa)
 #define GPIOB (&g_stub_gpiob)
 #define GPIOC (&g_stub_gpioc)
 #define GPIOD (&g_stub_gpiod)
@@ -139,6 +141,35 @@ void HAL_NVIC_ClearPendingIRQ(int IRQn);
 void HAL_SuspendTick(void);
 void HAL_ResumeTick(void);
 void HAL_PWR_EnterSTOPMode(uint32_t Regulator, uint8_t STOPEntry);
+void HAL_PWR_EnableBkUpAccess(void);
+
+#define RTC_BKP_DR1 1u
+#define RTC_BKP_DR2 2u
+uint32_t HAL_RTCEx_BKUPRead(RTC_HandleTypeDef* hrtc, uint32_t BackupRegister);
+void     HAL_RTCEx_BKUPWrite(RTC_HandleTypeDef* hrtc, uint32_t BackupRegister, uint32_t Data);
+
+/* ---------- UART stubs ---------- */
+typedef struct {
+    volatile uint32_t SR;
+    volatile uint32_t DR;
+} USART_TypeDef;
+
+typedef struct {
+    USART_TypeDef* Instance;
+    volatile uint32_t gState;
+} UART_HandleTypeDef;
+
+#define HAL_UART_STATE_READY 0x20u
+#define HAL_UART_STATE_BUSY  0x21u
+#define UART_FLAG_TC         (1u << 6u)
+#define RESET                0u
+#define SET                  1u
+
+#define __HAL_UART_GET_FLAG(huart, flag) (((huart)->Instance != NULL) ? (((huart)->Instance->SR & (flag)) ? SET : RESET) : SET)
+#define __HAL_UART_CLEAR_OREFLAG(huart)  ((void)(huart))
+
+HAL_StatusTypeDef HAL_UART_Transmit_DMA(UART_HandleTypeDef* huart, const uint8_t* pData, uint16_t Size);
+HAL_StatusTypeDef HAL_UART_Receive(UART_HandleTypeDef* huart, uint8_t* pData, uint16_t Size, uint32_t Timeout);
 
 /* ---------- I2C stubs ---------- */
 typedef struct {

@@ -31,26 +31,36 @@ public:
                   const std::array<uint8_t, 6>& device_mac);
 
     /**
-     * @brief Initialize BLE pins and restore monotonic counter from BKP registers / Flash epoch.
+     * @brief Initialize BLE pins, query nRF52805 factory MAC via GET_INFO, and restore
+     *        monotonic counter from BKP registers / Flash epoch.
      */
     void init();
+
+    /** @brief Override device MAC used in AES-CCM nonce (e.g. from FACTORY partition). */
+    void setDeviceMac(const std::array<uint8_t, 6>& mac);
+
+    /** @return Active 6-byte BLE MAC used for BTHome v2 nonce generation. */
+    std::array<uint8_t, 6> deviceMac() const { return device_mac_; }
+
+    /** @return Last module info returned by nRF52805 GET_INFO (zeros if unavailable). */
+    ports::BleModuleInfo moduleInfo() const { return module_info_; }
 
     /**
      * @brief Build, encrypt, and transmit a BTHome v2 packet from @p snap.
      * @param snap Telemetry values to broadcast.
-     * @return true if frame was transmitted over UART DMA.
+     * @return true if nRF52805 acknowledged the frame cleanly.
      */
     bool sendTelemetry(const TelemetrySnapshot& snap);
 
 private:
     uint32_t nextCounterLocked();
-    static uint8_t crc8(const uint8_t* data, size_t len);
 
     ports::IBleTransport& uart_;
     SettingsStore& settings_;
     rtos::Mutex& counter_mutex_;
     std::array<uint8_t, 16> bindkey_;
     std::array<uint8_t, 6> device_mac_;
+    ports::BleModuleInfo module_info_{};
     struct AES_CCM_ctx ccm_ctx_{};
     uint32_t counter_{0u};
     uint32_t flash_epoch_{0u};
