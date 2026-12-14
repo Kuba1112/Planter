@@ -19,7 +19,8 @@
 
 #define TSL25911_GAIN_SHIFT     4u
 #define TSL25911_RAW_FRAME_LEN  4u
-#define TSL25911_LUX_DF         408LL
+#define TSL25911_LUX_NUM_SCALE  125u  /* 1000 / 408 reduced by 8 -> 125 / 51 (fits in uint32_t) */
+#define TSL25911_LUX_DEN_SCALE  51u
 #define TSL25911_I2C_ADDR_MIN   0x08u
 #define TSL25911_I2C_ADDR_MAX   0x77u
 #define TSL25911_SAT_100MS      36000u
@@ -99,11 +100,12 @@ static void tsl25911_unmarshal_data(const uint8_t raw[TSL25911_RAW_FRAME_LEN],
     out->ch0 = ch0;
     out->ch1 = ch1;
 
-    const int64_t atime = (int64_t)tsl25911_integration_ms(cfg->integration_time);
-    const int64_t again = (int64_t)tsl25911_gain_multiplier(cfg->gain);
-    const int64_t cpl_x1000 = (atime * again * 1000LL) / TSL25911_LUX_DF;
+    const uint32_t atime = tsl25911_integration_ms(cfg->integration_time);
+    const uint32_t again = tsl25911_gain_multiplier(cfg->gain);
+    /* Max: 600 * 9876 * 125 = 740,700,000 < INT32_MAX -> exact 32-bit integer arithmetic. */
+    const int32_t cpl_x1000 = (int32_t)((atime * again * TSL25911_LUX_NUM_SCALE) / TSL25911_LUX_DEN_SCALE);
 
-    if (cpl_x1000 <= 0LL) {
+    if (cpl_x1000 <= 0) {
         out->lux = 0u;
         out->saturated = false;
         return;
@@ -117,11 +119,11 @@ static void tsl25911_unmarshal_data(const uint8_t raw[TSL25911_RAW_FRAME_LEN],
         if (cfg->gain == TSL25911_GAIN_LOW) {
             out->lux = TSL25911_SATURATED_LUX_FALLBACK;
         } else {
-            int64_t sat_lux = ((int64_t)sat_limit * 1000LL) / cpl_x1000;
-            if (sat_lux < 1LL) {
-                sat_lux = 1LL;
-            } else if (sat_lux > (int64_t)TSL25911_SATURATED_LUX_FALLBACK) {
-                sat_lux = (int64_t)TSL25911_SATURATED_LUX_FALLBACK;
+            int32_t sat_lux = ((int32_t)sat_limit * 1000) / cpl_x1000;
+            if (sat_lux < 1) {
+                sat_lux = 1;
+            } else if (sat_lux > (int32_t)TSL25911_SATURATED_LUX_FALLBACK) {
+                sat_lux = (int32_t)TSL25911_SATURATED_LUX_FALLBACK;
             }
             out->lux = (uint32_t)sat_lux;
         }
@@ -129,11 +131,11 @@ static void tsl25911_unmarshal_data(const uint8_t raw[TSL25911_RAW_FRAME_LEN],
     }
 
     out->saturated = false;
-    const int64_t lux1 = (((int64_t)ch0 * 1000LL) - ((int64_t)ch1 * 1640LL)) / cpl_x1000;
-    const int64_t lux2 = (((int64_t)ch0 * 590LL) - ((int64_t)ch1 * 860LL)) / cpl_x1000;
-    int64_t lux = (lux1 > lux2) ? lux1 : lux2;
-    if (lux < 0LL) {
-        lux = 0LL;
+    const int32_t lux1 = (((int32_t)ch0 * 1000) - ((int32_t)ch1 * 1640)) / cpl_x1000;
+    const int32_t lux2 = (((int32_t)ch0 * 590) - ((int32_t)ch1 * 860)) / cpl_x1000;
+    int32_t lux = (lux1 > lux2) ? lux1 : lux2;
+    if (lux < 0) {
+        lux = 0;
     }
     out->lux = (uint32_t)lux;
 }

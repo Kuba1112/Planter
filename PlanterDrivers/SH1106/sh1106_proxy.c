@@ -167,7 +167,7 @@ driver_status_t sh1106_proxy_write_data(struct sh1106_proxy *self,
 
 driver_status_t sh1106_proxy_clear(struct sh1106_proxy *self)
 {
-    static const uint8_t k_zero_page[SH1106_NUM_COLS] = { 0u };
+    uint8_t zero_page[SH1106_NUM_COLS];
 
     if (self == NULL) {
         return DRIVER_STATUS_EINVAL;
@@ -176,12 +176,13 @@ driver_status_t sh1106_proxy_clear(struct sh1106_proxy *self)
         return DRIVER_STATUS_ESTATE;
     }
 
+    (void)memset(zero_page, 0, sizeof(zero_page));
     for (uint8_t page = 0u; page < SH1106_NUM_PAGES; page++) {
         driver_status_t rc = sh1106_proxy_set_cursor(self, page, 0u);
         if (rc != DRIVER_STATUS_OK) {
             return rc;
         }
-        rc = sh1106_proxy_write_data(self, k_zero_page, sizeof(k_zero_page));
+        rc = sh1106_proxy_write_data(self, zero_page, sizeof(zero_page));
         if (rc != DRIVER_STATUS_OK) {
             return rc;
         }

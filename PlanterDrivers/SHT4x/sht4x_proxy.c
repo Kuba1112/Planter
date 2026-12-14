@@ -84,11 +84,11 @@ static void sht4x_unmarshal(const uint8_t frame[SHT4X_FRAME_LEN],
     const uint32_t t_ticks = ((uint32_t)frame[0] << 8u) | (uint32_t)frame[1];
     const uint32_t rh_ticks = ((uint32_t)frame[3] << 8u) | (uint32_t)frame[4];
 
-    /* T_x100 = -4500 + 17500 * S_T / 65535 */
-    out->temp_c_x100 = -4500 + (int32_t)((17500LL * (int64_t)t_ticks) / 65535LL);
+    /* T_x100 = -4500 + 17500 * S_T / 65535 (max 17500 * 65535 = 1.147e9 < UINT32_MAX) */
+    out->temp_c_x100 = -4500 + (int32_t)((17500u * t_ticks) / 65535u);
 
     /* RH = -6 + 125 * S_RH / 65535, clamped to [0, 100] */
-    int32_t rh = -6 + (int32_t)((125LL * (int64_t)rh_ticks) / 65535LL);
+    int32_t rh = -6 + (int32_t)((125u * rh_ticks) / 65535u);
     if (rh > 100) {
         rh = 100;
     } else if (rh < 0) {

@@ -14,8 +14,8 @@ namespace domain {
 
 /** @brief Accumulated 10-minute environmental samples over a 24-hour window. */
 struct PlantStats {
-    int64_t temp_day_sum{0};
-    int64_t temp_night_sum{0};
+    int32_t temp_day_sum{0};
+    int32_t temp_night_sum{0};
     uint32_t air_hum_sum{0u};
     uint16_t temp_day_count{0u};
     uint16_t temp_night_count{0u};
