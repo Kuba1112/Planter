@@ -129,9 +129,31 @@ uint16_t SensorService::readSoilRaw() {
 
 uint8_t SensorService::sampleBattery() {
     const uint16_t centi_v = battery_adc_.readVoltageCentiV();
-    const uint8_t pct = battery_adc_.voltageToPercent(centi_v);
-    telemetry_.updateBattery(centi_v, pct);
-    return pct;
+    if (centi_v == 0u) {
+        telemetry_.updateBattery(0u, 0u);
+        return 0u;
+    }
+
+    if (!battery_ema_init_ ||
+        (centi_v >= static_cast<uint16_t>(battery_ema_cv_ + kBatteryChargeJumpCentiV))) {
+        battery_ema_cv_ = centi_v;
+        battery_reported_pct_ = battery_adc_.voltageToPercent(battery_ema_cv_);
+        battery_ema_init_ = true;
+    } else {
+        /* Integer EMA (alpha = 1/4) smooths multi-minute LiPo relaxation & +/-10 mV noise. */
+        battery_ema_cv_ = static_cast<uint16_t>((3u * battery_ema_cv_ + centi_v + 2u) / 4u);
+        const uint8_t candidate_pct = battery_adc_.voltageToPercent(battery_ema_cv_);
+        const uint8_t diff = (candidate_pct >= battery_reported_pct_)
+                                 ? static_cast<uint8_t>(candidate_pct - battery_reported_pct_)
+                                 : static_cast<uint8_t>(battery_reported_pct_ - candidate_pct);
+        if ((diff >= kBatterySocHysteresisPct) || (candidate_pct == 0u) || (candidate_pct == 100u)) {
+            battery_reported_pct_ = candidate_pct;
+        }
+    }
+
+    /* Publish fast raw centi_v (for pump safety lockout) alongside stabilized SoC %. */
+    telemetry_.updateBattery(centi_v, battery_reported_pct_);
+    return battery_reported_pct_;
 }
 
 } // namespace domain

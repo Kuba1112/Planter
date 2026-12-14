@@ -97,4 +97,50 @@ TEST_F(PowerControlTest, RtcAlarmIrqClearsAlrfWithoutSpinningWhenRtoffReady) {
     EXPECT_NE(g_stub_rtc.CRL & RTC_CRL_ALRF, 0u);
 }
 
+TEST_F(PowerControlTest, ComputeCalibratedLsiHzHandlesNominalDriftAndOutOfRangeFallback) {
+    // 8000 LSI cycles in 200 ms -> exact 40 000 Hz
+    EXPECT_EQ(bsp::PowerControl::computeCalibratedLsiHz(200u), 40000u);
+    // Slow silicon: 8000 cycles in 250 ms -> 32 000 Hz
+    EXPECT_EQ(bsp::PowerControl::computeCalibratedLsiHz(250u), 32000u);
+    // Fast silicon: 8000 cycles in 160 ms -> 50 000 Hz
+    EXPECT_EQ(bsp::PowerControl::computeCalibratedLsiHz(160u), 50000u);
+    // Out-of-range / zero -> safe nominal fallback 40 000 Hz
+    EXPECT_EQ(bsp::PowerControl::computeCalibratedLsiHz(0u), 40000u);
+    EXPECT_EQ(bsp::PowerControl::computeCalibratedLsiHz(50u), 40000u);
+    EXPECT_EQ(bsp::PowerControl::computeCalibratedLsiHz(1000u), 40000u);
+}
+
+TEST_F(PowerControlTest, CalibrateLsiRtcProgramsHardwarePrescalerAndRestoresCounter) {
+    g_stub_rtc.CNTH = 0u;
+    g_stub_rtc.CNTL = 1234u;
+
+    // Simulate slow 36 000 Hz LSI (8000 cycles -> ~222 ms):
+    // Call 1 (sync_start): tick=0, CNTL=1234
+    // Call 2 (sync loop):  tick=10, CNTL advances to 1235 -> edge synced!
+    // Call 3 (t0):         tick=10
+    // Call 4 (meas loop):  tick=120, CNTL=1236
+    // Call 5 (meas loop):  tick=232, CNTL=1237 (target 1235+2 reached!)
+    // Call 6 (elapsed_ms): tick=232 -> elapsed = 222 ms -> 8000*1000/222 = 36036 Hz
+    static int tick_step = 0;
+    tick_step = 0;
+    HAL_GetTick_fake.custom_fake = []() -> uint32_t {
+        ++tick_step;
+        if (tick_step == 1) { return 0u; }
+        if (tick_step == 2) { g_stub_rtc.CNTL = 1235u; return 10u; }
+        if (tick_step == 3) { return 10u; }
+        if (tick_step == 4) { g_stub_rtc.CNTL = 1236u; return 120u; }
+        g_stub_rtc.CNTL = 1237u;
+        return 232u;
+    };
+
+    bsp::PowerControl power(&hrtc_, &hadc_, &gpio_port_, GPIO_PIN_15);
+    const uint32_t hz = power.calibrateLsiRtc();
+
+    EXPECT_EQ(hz, 36036u);
+    EXPECT_EQ(power.calibratedLsiHz(), 36036u);
+    const uint32_t programmed_prl = (g_stub_rtc.PRLH << 16u) | g_stub_rtc.PRLL;
+    EXPECT_EQ(programmed_prl, 36035u);
+    EXPECT_EQ(g_stub_rtc.CNTL, 1234u);
+}
+
 } // namespace

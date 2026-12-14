@@ -48,6 +48,7 @@ DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_FLASH_Program, uint32_t, uintptr_t
 
 DEFINE_FAKE_VALUE_FUNC(uint32_t, HAL_GetTick);
 DEFINE_FAKE_VALUE_FUNC(osStatus_t, osDelay, uint32_t);
+DEFINE_FAKE_VALUE_FUNC(uint8_t, Safety_IsBrownoutActive);
 
 } // extern "C"
 
@@ -102,6 +103,7 @@ void resetHalFakes() {
 
     RESET_FAKE(HAL_GetTick);
     RESET_FAKE(osDelay);
+    RESET_FAKE(Safety_IsBrownoutActive);
     FFF_RESET_HISTORY();
 
     HAL_ADC_ConfigChannel_fake.return_val = HAL_OK;
@@ -130,6 +132,7 @@ void resetHalFakes() {
     HAL_UART_Receive_fake.return_val = HAL_OK;
 
     osDelay_fake.return_val = osOK;
+    Safety_IsBrownoutActive_fake.return_val = 0u;
 }
 
 } // namespace test_fakes

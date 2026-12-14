@@ -217,4 +217,41 @@ TEST_F(SensorServiceTest, ConsecutiveAirAndLightErrorsInvalidateTelemetryAndTrig
     EXPECT_EQ(light_reinit_calls, 1u);
 }
 
+TEST_F(SensorServiceTest, BatteryEmaSuppressesJitterPreservesRawVoltageAndSnapsOnCharging) {
+    // Realistic linear mapping around 3.70..3.80 V (20..45%)
+    auto mockLut = [](uint16_t cv) -> uint8_t {
+        if (cv <= 370u) { return 20u; }
+        if (cv >= 418u) { return 100u; }
+        return static_cast<uint8_t>(20u + ((cv - 370u) * 80u) / 48u);
+    };
+    EXPECT_CALL(battery_adc_, voltageToPercent(_)).WillRepeatedly(::testing::Invoke(mockLut));
+
+    // 1. Initial sample initializes immediately to 375 cV -> 28%
+    EXPECT_CALL(battery_adc_, readVoltageCentiV()).WillOnce(Return(375u));
+    const uint8_t initial_pct = service_.sampleBattery();
+    EXPECT_EQ(initial_pct, mockLut(375u));
+    EXPECT_EQ(telemetry_.snapshot().battery_centi_v, 375u);
+
+    // 2. Small +/-1 cV jitter stays filtered & inside +/-2% hysteresis -> zero UI flicker
+    EXPECT_CALL(battery_adc_, readVoltageCentiV())
+        .WillOnce(Return(376u))
+        .WillOnce(Return(374u))
+        .WillOnce(Return(376u));
+    EXPECT_EQ(service_.sampleBattery(), initial_pct);
+    EXPECT_EQ(service_.sampleBattery(), initial_pct);
+    EXPECT_EQ(service_.sampleBattery(), initial_pct);
+    EXPECT_EQ(telemetry_.snapshot().battery_centi_v, 376u);
+
+    // 3. Sudden drop to 340 cV (<3.45 V) is IMMEDIATELY visible in raw battery_centi_v for pump lockout
+    EXPECT_CALL(battery_adc_, readVoltageCentiV()).WillOnce(Return(340u));
+    (void)service_.sampleBattery();
+    EXPECT_EQ(telemetry_.snapshot().battery_centi_v, 340u);
+
+    // 4. Sudden +150 mV USB-C charging jump (e.g. 412 cV) snaps EMA & reported SoC immediately
+    EXPECT_CALL(battery_adc_, readVoltageCentiV()).WillOnce(Return(412u));
+    const uint8_t charged_pct = service_.sampleBattery();
+    EXPECT_EQ(charged_pct, mockLut(412u));
+    EXPECT_EQ(telemetry_.snapshot().battery_centi_v, 412u);
+}
+
 } // namespace

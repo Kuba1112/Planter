@@ -10,8 +10,10 @@
 namespace bsp {
 
 namespace {
-constexpr uint32_t kRtcSyncMaxIter = 0x1FFFFu;
+constexpr uint32_t kRtcSyncMaxIter       = 0x1FFFFu;
 constexpr uint32_t kRtcDoubleReadMaxIter = 16u;
+constexpr uint32_t kEdgeSyncTimeoutMs    = 250u;
+constexpr uint32_t kMeasureTimeoutMs     = 450u;
 } // namespace
 
 PowerControl::PowerControl(RTC_HandleTypeDef* hrtc,
@@ -37,6 +39,84 @@ void PowerControl::configureUnusedPins() {
 
     gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_2;
     HAL_GPIO_Init(GPIOD, &gpio);
+}
+
+uint32_t PowerControl::computeCalibratedLsiHz(uint32_t elapsed_ms) {
+    if (elapsed_ms == 0u) {
+        return kNominalLsiHz;
+    }
+    const uint32_t hz = (kCalibLsiCycles * 1000u + (elapsed_ms / 2u)) / elapsed_ms;
+    if ((hz < kMinValidLsiHz) || (hz > kMaxValidLsiHz)) {
+        return kNominalLsiHz;
+    }
+    return hz;
+}
+
+void PowerControl::writeRtcPrescalerAndCounter(uint32_t prl, bool restore_counter, uint32_t counter_val) {
+    if ((hrtc_ == nullptr) || (hrtc_->Instance == nullptr)) {
+        return;
+    }
+    HAL_PWR_EnableBkUpAccess();
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+    hrtc_->Instance->CRL |= RTC_CRL_CNF;
+    hrtc_->Instance->PRLH = (prl >> 16u) & 0x0Fu;
+    hrtc_->Instance->PRLL = prl & 0xFFFFu;
+    if (restore_counter) {
+        hrtc_->Instance->CNTH = (counter_val >> 16u) & 0xFFFFu;
+        hrtc_->Instance->CNTL = counter_val & 0xFFFFu;
+    }
+    hrtc_->Instance->CRL &= ~RTC_CRL_CNF;
+    for (uint32_t i = 0u; i < kRtcSyncMaxIter; ++i) {
+        if ((hrtc_->Instance->CRL & RTC_CRL_RTOFF) != 0u) {
+            break;
+        }
+    }
+}
+
+uint32_t PowerControl::calibrateLsiRtc() {
+    if ((hrtc_ == nullptr) || (hrtc_->Instance == nullptr)) {
+        calibrated_lsi_hz_ = kNominalLsiHz;
+        return calibrated_lsi_hz_;
+    }
+
+    const uint32_t saved_counter = rtcCounter();
+
+    /* Temporarily divide LSI by 4000 (~100 ms/tick) and measure 2 full ticks against HSI 1 kHz tick. */
+    writeRtcPrescalerAndCounter(kCalibPrl, false, 0u);
+
+    const uint32_t init_cnt = rtcCounter();
+    const uint32_t sync_start = HAL_GetTick();
+    uint32_t edge_cnt = init_cnt;
+    bool synced = false;
+    while ((HAL_GetTick() - sync_start) < kEdgeSyncTimeoutMs) {
+        edge_cnt = rtcCounter();
+        if (edge_cnt != init_cnt) {
+            synced = true;
+            break;
+        }
+    }
+
+    uint32_t measured_hz = kNominalLsiHz;
+    if (synced) {
+        const uint32_t t0 = HAL_GetTick();
+        const uint32_t target_cnt = edge_cnt + kCalibTicks;
+        while ((HAL_GetTick() - t0) < kMeasureTimeoutMs) {
+            if (rtcCounter() >= target_cnt) {
+                const uint32_t elapsed_ms = HAL_GetTick() - t0;
+                measured_hz = computeCalibratedLsiHz(elapsed_ms);
+                break;
+            }
+        }
+    }
+
+    /* Program calibrated 1 Hz hardware prescaler (f_LSI - 1) and restore RTC seconds counter. */
+    writeRtcPrescalerAndCounter(measured_hz - 1u, true, saved_counter);
+    calibrated_lsi_hz_ = measured_hz;
+    return calibrated_lsi_hz_;
 }
 
 uint8_t PowerControl::sensorPowerRefCount() const {

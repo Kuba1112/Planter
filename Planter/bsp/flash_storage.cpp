@@ -7,6 +7,7 @@
 #include <cstring>
 #include "main.h"
 #include "mutex.hpp"
+#include "safety_failsafe.h"
 
 namespace bsp {
 
@@ -184,6 +185,11 @@ uint32_t FlashStorage::readBleEpoch() const {
 }
 
 bool FlashStorage::save(const PersistedRecord& rec) const {
+    /* Refuse to unlock or write Flash while STM32 PVD signals VDD brownout. */
+    if (Safety_IsBrownoutActive() != 0u) {
+        return false;
+    }
+
     /* Suspend RTOS task switching without disabling IRQs so HAL_GetTick() timeouts stay active. */
     rtos::SchedulerLock lock;
 

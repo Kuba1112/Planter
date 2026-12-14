@@ -276,4 +276,13 @@ void USART1_IRQHandler(void)
   HAL_UART_IRQHandler(&huart1);
 }
 
+/**
+  * @brief Programmable Voltage Detector (PVD / EXTI16) brownout interrupt.
+  *        Immediately halts pump and blocks Flash writes while VDD < ~2.78 V.
+  */
+void PVD_IRQHandler(void)
+{
+  Safety_OnPvdIrq();
+}
+
 /* USER CODE END 1 */

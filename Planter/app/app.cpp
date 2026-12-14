@@ -50,7 +50,9 @@ App::App(I2C_HandleTypeDef* hi2c,
       ui_(renderer_, telemetry_, settings_, stats_, sensors_, soil_adc_, power_, buttons_, clock_, &watchdog_) {}
 
 void App::earlyInit() {
+    Safety_InitPvd();
     power_.configureUnusedPins();
+    (void)power_.calibrateLsiRtc();
 }
 
 void App::initRtos(osThreadId_t gui_thread,

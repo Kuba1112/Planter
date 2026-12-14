@@ -22,7 +22,9 @@ namespace domain {
  */
 class SensorService {
 public:
-    static constexpr uint8_t kMaxConsecutiveErrors = 3u;
+    static constexpr uint8_t  kMaxConsecutiveErrors    = 3u;
+    static constexpr uint16_t kBatteryChargeJumpCentiV = 15u; /* +150 mV -> USB-C charging snap */
+    static constexpr uint8_t  kBatterySocHysteresisPct = 2u;  /* +/-2% UI/HA deadband */
     using ReinitFn = bool (*)(void*);
 
     SensorService(struct air_sensor* air,
@@ -72,6 +74,9 @@ private:
     void* light_reinit_ctx_{nullptr};
     uint8_t air_err_streak_{0u};
     uint8_t light_err_streak_{0u};
+    bool battery_ema_init_{false};
+    uint16_t battery_ema_cv_{0u};
+    uint8_t battery_reported_pct_{0u};
 };
 
 } // namespace domain

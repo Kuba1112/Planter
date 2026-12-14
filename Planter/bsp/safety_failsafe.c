@@ -11,6 +11,8 @@
 __attribute__((section(".noinit")))
 static safety_fault_record_t s_fault_record;
 
+static volatile uint8_t s_pvd_brownout = 0u;
+
 static uint32_t safety_compute_checksum(const safety_fault_record_t* r) {
     return r->magic ^ r->reset_count ^ r->last_rcc_csr ^
            r->last_fault_code ^ r->last_pc ^ r->last_lr ^ r->last_cfsr;
@@ -130,4 +132,42 @@ const char* Safety_ResetReasonLabel(const safety_fault_record_t* rec) {
         return "PIN";
     }
     return "OK";
+}
+
+void Safety_InitPvd(void) {
+    /* Enable PWR peripheral clock and select PLS[2:0] = 111 (Level 7: 2.78 V typ falling / 2.88 V rising). */
+    RCC->APB1ENR |= RCC_APB1ENR_PWREN;
+    uint32_t cr = PWR->CR;
+    cr &= ~PWR_CR_PLS_Msk;
+    cr |= PWR_CR_PLS_2V9 | PWR_CR_PVDE;
+    PWR->CR = cr;
+
+    /* Route PVD output to EXTI line 16 on both rising and falling edges. */
+    EXTI->PR = (1u << 16u);
+    EXTI->RTSR |= (1u << 16u);
+    EXTI->FTSR |= (1u << 16u);
+    EXTI->IMR |= (1u << 16u);
+
+    s_pvd_brownout = ((PWR->CSR & PWR_CSR_PVDO) != 0u) ? 1u : 0u;
+    if (s_pvd_brownout != 0u) {
+        Safety_EmergencyStopPump();
+    }
+
+    NVIC_ClearPendingIRQ(PVD_IRQn);
+    NVIC_SetPriority(PVD_IRQn, 0u);
+    NVIC_EnableIRQ(PVD_IRQn);
+}
+
+void Safety_OnPvdIrq(void) {
+    EXTI->PR = (1u << 16u);
+    if ((PWR->CSR & PWR_CSR_PVDO) != 0u) {
+        s_pvd_brownout = 1u;
+        Safety_EmergencyStopPump();
+    } else {
+        s_pvd_brownout = 0u;
+    }
+}
+
+uint8_t Safety_IsBrownoutActive(void) {
+    return ((s_pvd_brownout != 0u) || ((PWR->CSR & PWR_CSR_PVDO) != 0u)) ? 1u : 0u;
 }

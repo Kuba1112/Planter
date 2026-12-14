@@ -73,6 +73,22 @@ const safety_fault_record_t* Safety_GetFaultRecord(void);
  */
 const char* Safety_ResetReasonLabel(const safety_fault_record_t* rec);
 
+/**
+ * @brief Configure STM32 PVD at highest threshold (PLS=111 / Level 7: ~2.78V falling, ~2.88V rising)
+ *        on EXTI line 16 with highest NVIC priority.
+ */
+void Safety_InitPvd(void);
+
+/**
+ * @brief PVD interrupt handler callback: cuts pump power on brownout and tracks live brownout state.
+ */
+void Safety_OnPvdIrq(void);
+
+/**
+ * @return Non-zero when VDD is below the PVD brownout threshold (blocks Flash writes).
+ */
+uint8_t Safety_IsBrownoutActive(void);
+
 #ifdef __cplusplus
 }
 #endif

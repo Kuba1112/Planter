@@ -97,6 +97,8 @@ uint32_t          HAL_ADC_GetValue(ADC_HandleTypeDef* hadc);
 /* ---------- RTC / PWR / SysTick stubs ---------- */
 typedef struct {
     volatile uint32_t CRL;
+    volatile uint32_t PRLH;
+    volatile uint32_t PRLL;
     volatile uint32_t CNTH;
     volatile uint32_t CNTL;
     volatile uint32_t ALRH;

@@ -176,4 +176,16 @@ TEST_F(FlashStorageTest, StandbyEraseFailurePreservesActivePageAndLocksFlash) {
     EXPECT_EQ(storage_.readBleEpoch(), 7000u);
 }
 
+TEST_F(FlashStorageTest, BlocksFlashUnlockAndWriteWhenPvdBrownoutIsActive) {
+    Safety_IsBrownoutActive_fake.return_val = 1u;
+
+    domain::ports::PersistedRecord rec{};
+    rec.ble_counter_epoch = 42000u;
+
+    EXPECT_FALSE(storage_.save(rec));
+    EXPECT_EQ(HAL_FLASH_Unlock_fake.call_count, 0u);
+    EXPECT_EQ(HAL_FLASHEx_Erase_fake.call_count, 0u);
+    EXPECT_EQ(HAL_FLASH_Program_fake.call_count, 0u);
+}
+
 } // namespace

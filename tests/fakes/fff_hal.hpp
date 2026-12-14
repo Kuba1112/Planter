@@ -48,6 +48,7 @@ DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_FLASH_Program, uint32_t, uintptr_
 
 DECLARE_FAKE_VALUE_FUNC(uint32_t, HAL_GetTick);
 DECLARE_FAKE_VALUE_FUNC(osStatus_t, osDelay, uint32_t);
+DECLARE_FAKE_VALUE_FUNC(uint8_t, Safety_IsBrownoutActive);
 
 #ifdef __cplusplus
 }

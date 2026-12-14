@@ -17,6 +17,13 @@ namespace bsp {
  */
 class PowerControl final : public domain::ports::IPowerControl {
 public:
+    static constexpr uint32_t kNominalLsiHz   = 40000u;
+    static constexpr uint32_t kMinValidLsiHz  = 28000u;
+    static constexpr uint32_t kMaxValidLsiHz  = 62000u;
+    static constexpr uint32_t kCalibPrl       = 3999u; /* 4000 LSI cycles per RTC tick (~100 ms) */
+    static constexpr uint32_t kCalibTicks     = 2u;    /* 8000 LSI cycles total (~200 ms) */
+    static constexpr uint32_t kCalibLsiCycles = (kCalibPrl + 1u) * kCalibTicks;
+
     /**
      * @brief Construct power controller bound to MCU RTC, ADC, and sensor power GPIO.
      */
@@ -27,6 +34,19 @@ public:
 
     /** @brief Configure unused PC/PD pins as analog and disable DBG in STOP mode. */
     void configureUnusedPins();
+
+    /**
+     * @brief Measure actual LSI oscillator frequency against HSI-clocked HAL_GetTick()
+     *        and program hardware RTC->PRL for accurate 1 Hz timekeeping in STOP mode.
+     * @return Calibrated LSI frequency in Hz (falls back to 40000 Hz on timeout/out-of-range).
+     */
+    uint32_t calibrateLsiRtc();
+
+    /** @brief Pure math helper converting measured ms for @ref kCalibLsiCycles into clamped LSI Hz. */
+    static uint32_t computeCalibratedLsiHz(uint32_t elapsed_ms);
+
+    /** @return Last calibrated LSI frequency in Hz. */
+    uint32_t calibratedLsiHz() const { return calibrated_lsi_hz_; }
 
     /** @brief Enable sensor power rail (refcounted; settles & calibrates on 0 -> 1 transition). */
     void sensorsPowerUp() override;
@@ -61,12 +81,14 @@ public:
 private:
     void setRtcAlarmSeconds(uint32_t seconds_to_sleep);
     void clearRtcAlarmFlagSync();
+    void writeRtcPrescalerAndCounter(uint32_t prl, bool restore_counter, uint32_t counter_val);
 
     RTC_HandleTypeDef* hrtc_;
     ADC_HandleTypeDef* hadc_;
     GPIO_TypeDef* sensor_pwr_port_;
     uint16_t sensor_pwr_pin_;
     volatile uint8_t sensor_power_refcount_{0u};
+    uint32_t calibrated_lsi_hz_{kNominalLsiHz};
 };
 
 } // namespace bsp
