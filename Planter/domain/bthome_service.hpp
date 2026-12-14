@@ -39,6 +39,15 @@ public:
     /** @brief Override device MAC used in AES-CCM nonce (e.g. from FACTORY partition). */
     void setDeviceMac(const std::array<uint8_t, 6>& mac);
 
+    /** @brief Override 128-bit AES-CCM bindkey (loaded from FACTORY partition at boot). */
+    void setBindkey(const std::array<uint8_t, 16>& bindkey);
+
+    /** @brief Enable or inhibit BLE broadcasts (disabled in Release when unprovisioned). */
+    void setEnabled(bool enabled);
+
+    /** @return true if BLE telemetry transmission is currently enabled. */
+    bool isEnabled() const { return enabled_; }
+
     /** @return Active 6-byte BLE MAC used for BTHome v2 nonce generation. */
     std::array<uint8_t, 6> deviceMac() const { return device_mac_; }
 
@@ -64,6 +73,7 @@ private:
     struct AES_CCM_ctx ccm_ctx_{};
     uint32_t counter_{0u};
     uint32_t flash_epoch_{0u};
+    bool enabled_{true};
 };
 
 } // namespace domain

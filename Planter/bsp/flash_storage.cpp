@@ -5,6 +5,7 @@
 
 #include "flash_storage.hpp"
 #include <cstring>
+#include "crc32_utils.hpp"
 #include "main.h"
 #include "mutex.hpp"
 #include "safety_failsafe.h"
@@ -37,18 +38,6 @@ static_assert(sizeof(NvmSlot) == FlashStorage::kSlotSize, "NvmSlot must be exact
 static_assert((sizeof(NvmSlot) % 4u) == 0u, "NvmSlot must be 4-byte aligned");
 
 constexpr size_t kWordsPerSlot = sizeof(NvmSlot) / sizeof(uint32_t);
-
-uint32_t computeCrc32(const uint8_t* data, size_t len) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0u; i < len; ++i) {
-        crc ^= data[i];
-        for (uint8_t bit = 0u; bit < 8u; ++bit) {
-            const uint32_t mask = static_cast<uint32_t>(-(static_cast<int32_t>(crc & 1u)));
-            crc = (crc >> 1u) ^ (0xEDB88320u & mask);
-        }
-    }
-    return ~crc;
-}
 
 uint32_t slotCrc(const NvmSlot& slot) {
     return computeCrc32(reinterpret_cast<const uint8_t*>(&slot), sizeof(NvmSlot) - sizeof(slot.crc32));

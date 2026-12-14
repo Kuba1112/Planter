@@ -41,11 +41,16 @@ _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _Min_Heap_Size = 0x200; /* required amount of heap */
 _Min_Stack_Size = 0x400; /* required amount of stack */
 
-/* Memories definition: reserve top 2 KB (pages 62 & 63) exclusively for A/B NVM journal */
+/* Memories definition:
+ *   FLASH   (0x08000000..0x0800F3FF, 61 KB) : firmware code & .fw_header
+ *   FACTORY (0x0800F400..0x0800F7FF,  1 KB) : write-once factory identity/keys (page 61, RO for app)
+ *   NVM     (0x0800F800..0x0800FFFF,  2 KB) : A/B wear-leveled user settings journal (pages 62-63)
+ */
 MEMORY
 {
-  RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 20K
-  FLASH    (rx)   : ORIGIN = 0x08000000,   LENGTH = 62K
+  RAM      (xrw)  : ORIGIN = 0x20000000,   LENGTH = 20K
+  FLASH    (rx)   : ORIGIN = 0x08000000,   LENGTH = 61K
+  FACTORY  (r)    : ORIGIN = 0x0800F400,   LENGTH = 1K
   NVM      (rw)   : ORIGIN = 0x0800F800,   LENGTH = 2K
 }
 

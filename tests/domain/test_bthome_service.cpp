@@ -244,4 +244,13 @@ TEST_F(BthomeServiceTest, InitAdoptsFactoryMacReportedByNrfGetInfo) {
     EXPECT_EQ(service_.moduleInfo().fw_minor, 1u);
 }
 
+TEST_F(BthomeServiceTest, DisabledServiceSkipsTransmissionWithoutAdvancingCounter) {
+    service_.setEnabled(false);
+    EXPECT_FALSE(service_.isEnabled());
+
+    // StrictMock ble_ expects zero calls when disabled
+    const domain::TelemetrySnapshot snap{};
+    EXPECT_FALSE(service_.sendTelemetry(snap));
+}
+
 } // namespace

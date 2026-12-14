@@ -34,6 +34,16 @@ void BthomeService::setDeviceMac(const std::array<uint8_t, 6>& mac) {
     device_mac_ = mac;
 }
 
+void BthomeService::setBindkey(const std::array<uint8_t, 16>& bindkey) {
+    rtos::LockGuard lock(counter_mutex_);
+    bindkey_ = bindkey;
+}
+
+void BthomeService::setEnabled(bool enabled) {
+    rtos::LockGuard lock(counter_mutex_);
+    enabled_ = enabled;
+}
+
 void BthomeService::init() {
     uart_.init();
 
@@ -78,7 +88,7 @@ bool BthomeService::sendTelemetry(const TelemetrySnapshot& snap) {
      * concurrent callers (SensorsTask / BLETask) cannot corrupt ccm_ctx_ or emit
      * BTHome packets with out-of-order counters (rejected by HA as replay attacks). */
     rtos::LockGuard lock(counter_mutex_);
-    if (!lock.isLocked()) {
+    if (!lock.isLocked() || !enabled_) {
         return false;
     }
 

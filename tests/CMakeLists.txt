@@ -106,6 +106,7 @@ add_executable(planter_bsp_tests
     bsp/test_stm32_i2c_bus.cpp
     bsp/test_pump_actuator.cpp
     bsp/test_flash_storage.cpp
+    bsp/test_factory_data.cpp
     bsp/test_power_control.cpp
     bsp/test_ble_uart.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/battery_adc.cpp
@@ -113,6 +114,7 @@ add_executable(planter_bsp_tests
     ${CMAKE_SOURCE_DIR}/Planter/bsp/stm32_i2c_bus.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/pump_actuator.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/flash_storage.cpp
+    ${CMAKE_SOURCE_DIR}/Planter/bsp/factory_data.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/power_control.cpp
     ${CMAKE_SOURCE_DIR}/Planter/bsp/ble_uart.cpp
 )

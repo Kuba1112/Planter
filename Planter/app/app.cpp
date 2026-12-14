@@ -5,7 +5,10 @@
 
 #include "app.hpp"
 #include <array>
+#include <cstring>
+#include "ble_bridge_protocol.h"
 #include "bthome_secrets.h"
+#include "factory_data.hpp"
 #include "fw_info.hpp"
 #include "safety_failsafe.h"
 
@@ -105,14 +108,44 @@ void App::runInitTask() {
     sensors_.setLightReinitCallback(&App::reinitLightSensor, this);
     ui_.setDiagnosticsProvider(&App::readDiagnostics, this);
 
-    /* 3. Initialize BLE, calibrate ADC once (keeping soil rail off while idle), sample battery, start IWDG */
+    /* 3. Load write-once FACTORY partition (0x0800F400) before starting BLE */
+    bsp::FactoryRecord factory_rec{};
+    const bsp::FactoryDataReader factory_reader{};
+    bool provisioned = false;
+    if (factory_reader.load(factory_rec)) {
+        std::array<uint8_t, 16> factory_key{};
+        std::memcpy(factory_key.data(), factory_rec.bthome_bindkey, factory_key.size());
+        bthome_.setBindkey(factory_key);
+        if (ble_bridge_mac_is_valid_static_random(factory_rec.device_mac) != 0) {
+            std::array<uint8_t, 6> factory_mac{};
+            std::memcpy(factory_mac.data(), factory_rec.device_mac, factory_mac.size());
+            bthome_.setDeviceMac(factory_mac);
+        }
+        bthome_.setEnabled(true);
+        provisioned = true;
+    } else {
+#ifdef DEBUG
+        /* Development convenience: fall back to .env bindkey when FACTORY page is blank. */
+        bthome_.setEnabled(true);
+        provisioned = true;
+#else
+        /* Production safety: never broadcast with shared dev key on unprovisioned Release units. */
+        bthome_.setEnabled(false);
+        provisioned = false;
+#endif
+    }
+
+    /* 4. Initialize BLE, calibrate ADC once (keeping soil rail off while idle), sample battery, start IWDG */
     bthome_.init();
     power_.sensorsPowerUp();
     power_.sensorsPowerDown();
     (void)sensors_.sampleBattery();
     watering_.evaluateBatteryState(telemetry_.snapshot().battery_centi_v);
 
-    if (watering_.fault() != domain::WateringFault::None) {
+    if (!provisioned) {
+        renderer_.renderMessageScreen("Unprovisioned", "FACTORY missing", "Run provision.py");
+        renderer_.flush();
+    } else if (watering_.fault() != domain::WateringFault::None) {
         ui_.renderWateringFault(watering_.fault());
     } else {
         ui_.showHome();

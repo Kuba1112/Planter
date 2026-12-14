@@ -208,6 +208,7 @@ target_sources(${BUILD_UNIT_0_NAME} PRIVATE
   Planter/bsp/battery_adc.cpp
   Planter/bsp/pump_actuator.cpp
   Planter/bsp/flash_storage.cpp
+  Planter/bsp/factory_data.cpp
   Planter/bsp/ble_uart.cpp
   Planter/bsp/buttons.cpp
 
