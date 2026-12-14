@@ -5,4 +5,7 @@ stm32cubeide-export.json
 .log
 .txt
 .md
-docs/
+docs/PCB/
+docs/dokumentacja.md
+docs/notes.md
+docs/hardware-docs/

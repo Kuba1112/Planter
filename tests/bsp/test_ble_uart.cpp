@@ -16,6 +16,8 @@ std::deque<uint8_t> g_rx_stream;
 std::vector<uint8_t> g_last_tx;
 uint32_t g_tick_ms = 100u;
 bsp::BleUart* g_active_ble = nullptr;
+uint8_t* g_armed_rx_ptr = nullptr;
+bool g_inject_timeout_once = false;
 
 uint32_t fakeGetTick() {
     return g_tick_ms;
@@ -26,19 +28,27 @@ HAL_StatusTypeDef fakeUartTransmitDma(UART_HandleTypeDef*, const uint8_t* data, 
     return HAL_OK;
 }
 
-HAL_StatusTypeDef fakeUartReceiveIt(UART_HandleTypeDef*, uint8_t* data, uint16_t size) {
-    if (g_rx_stream.size() < size) {
-        g_tick_ms += 250u;
-        return HAL_OK; /* leaves rx_done_ = false -> simulates timeout + HAL_UART_AbortReceive */
+HAL_StatusTypeDef fakeUartReceiveIt(UART_HandleTypeDef*, uint8_t* data, uint16_t) {
+    g_armed_rx_ptr = data;
+    return HAL_OK;
+}
+
+uint32_t fakeThreadFlagsWait(uint32_t flags, uint32_t, uint32_t timeout) {
+    if (g_inject_timeout_once) {
+        g_inject_timeout_once = false;
+        g_tick_ms += timeout;
+        return 0xFFFFFFFEu; /* osFlagsErrorTimeout */
     }
-    for (uint16_t i = 0u; i < size; ++i) {
-        data[i] = g_rx_stream.front();
-        g_rx_stream.pop_front();
+    if ((g_armed_rx_ptr == nullptr) || g_rx_stream.empty()) {
+        g_tick_ms += timeout;
+        return 0xFFFFFFFEu;
     }
+    *g_armed_rx_ptr = g_rx_stream.front();
+    g_rx_stream.pop_front();
     if (g_active_ble != nullptr) {
         g_active_ble->onRxCompleteFromIsr();
     }
-    return HAL_OK;
+    return flags;
 }
 
 void pushEncodedFrame(uint8_t cmd, const uint8_t* payload, uint8_t len) {
@@ -58,6 +68,8 @@ protected:
         g_last_tx.clear();
         g_tick_ms = 100u;
         g_active_ble = nullptr;
+        g_armed_rx_ptr = nullptr;
+        g_inject_timeout_once = false;
 
         usart_regs_.SR = UART_FLAG_TC;
         huart_.Instance = &usart_regs_;
@@ -66,6 +78,7 @@ protected:
         HAL_GetTick_fake.custom_fake = fakeGetTick;
         HAL_UART_Transmit_DMA_fake.custom_fake = fakeUartTransmitDma;
         HAL_UART_Receive_IT_fake.custom_fake = fakeUartReceiveIt;
+        osThreadFlagsWait_fake.custom_fake = fakeThreadFlagsWait;
 
         ASSERT_TRUE(tx_mutex_.init());
     }
@@ -143,26 +156,7 @@ TEST_F(BleUartTest, TriggersHardResetAfterTwoConsecutiveFailuresAndRecovers) {
     EXPECT_GE(HAL_UART_AbortReceive_fake.call_count, 1u);
 
     // Call 2: first attempt times out (failure #2 -> triggers hardReset()), recovery attempt succeeds!
-    static int receive_phase = 0;
-    receive_phase = 0;
-    HAL_UART_Receive_IT_fake.custom_fake = [](UART_HandleTypeDef*, uint8_t* data, uint16_t size) -> HAL_StatusTypeDef {
-        if (receive_phase == 0) {
-            receive_phase = 1;
-            g_tick_ms += 250u;
-            return HAL_OK; /* timeout -> rx_done_ stays false */
-        }
-        if (g_rx_stream.size() < size) {
-            return HAL_OK;
-        }
-        for (uint16_t i = 0u; i < size; ++i) {
-            data[i] = g_rx_stream.front();
-            g_rx_stream.pop_front();
-        }
-        if (g_active_ble != nullptr) {
-            g_active_ble->onRxCompleteFromIsr();
-        }
-        return HAL_OK;
-    };
+    g_inject_timeout_once = true;
 
     g_rx_stream.push_back(BLE_BRIDGE_READY_BYTE);
     const uint8_t ack_payload[2] = {BLE_CMD_SEND_BTHOME, BLE_STATUS_OK};
@@ -171,6 +165,36 @@ TEST_F(BleUartTest, TriggersHardResetAfterTwoConsecutiveFailuresAndRecovers) {
     EXPECT_TRUE(ble.transmitFrame(tx_frame, tx_len));
     EXPECT_EQ(ble.resetCount(), 1u);
     EXPECT_EQ(ble.txErrorCount(), 2u);
+}
+
+TEST_F(BleUartTest, CapturesEarlyAckBytesArrivingDuringTxAndRecoversFromOverrunGlitch) {
+    bsp::BleUart ble(&huart_, &hrtc_, tx_mutex_);
+    g_active_ble = &ble;
+
+    const uint8_t bthome_payload[] = {0x41u, 0x01u};
+    uint8_t tx_frame[BLE_BRIDGE_MAX_FRAME_LEN]{};
+    const size_t tx_len =
+        ble_bridge_encode(BLE_CMD_SEND_BTHOME, bthome_payload, sizeof(bthome_payload), tx_frame, sizeof(tx_frame));
+
+    // Simulate power-up ORE glitch + READY + entire ACK frame arriving inside DMA TX ISR window
+    HAL_UART_Transmit_DMA_fake.custom_fake = [](UART_HandleTypeDef*, const uint8_t* data, uint16_t size) -> HAL_StatusTypeDef {
+        g_last_tx.assign(data, data + size);
+        // Deliver an error glitch followed by the entire ACK frame BEFORE receiveResponse() is even called
+        g_active_ble->onRxErrorFromIsr();
+        const uint8_t ack_payload[2] = {BLE_CMD_SEND_BTHOME, BLE_STATUS_OK};
+        uint8_t ack_frame[BLE_BRIDGE_MAX_FRAME_LEN]{};
+        const size_t n = ble_bridge_encode(BLE_RSP_ACK, ack_payload, sizeof(ack_payload), ack_frame, sizeof(ack_frame));
+        for (size_t i = 0u; i < n; ++i) {
+            *g_armed_rx_ptr = ack_frame[i];
+            g_active_ble->onRxCompleteFromIsr();
+        }
+        return HAL_OK;
+    };
+
+    g_rx_stream.push_back(BLE_BRIDGE_READY_BYTE);
+    EXPECT_TRUE(ble.transmitFrame(tx_frame, tx_len));
+    EXPECT_EQ(ble.txErrorCount(), 0u);
+    EXPECT_EQ(ble.resetCount(), 0u);
 }
 
 TEST_F(BleUartTest, QueryModuleInfoParsesNrfFirmwareVersionAndFactoryMac) {

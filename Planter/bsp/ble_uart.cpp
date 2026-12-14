@@ -70,7 +70,17 @@ void BleUart::pulseWakeup() {
 }
 
 void BleUart::onRxCompleteFromIsr() {
-    rx_done_ = true;
+    if (!rx_active_) {
+        return;
+    }
+    const uint8_t next_head = static_cast<uint8_t>((rx_head_ + 1u) & kRxRingMask);
+    if (next_head != rx_tail_) {
+        rx_ring_[rx_head_] = rx_isr_byte_;
+        rx_head_ = next_head;
+    }
+    if (huart_ != nullptr) {
+        (void)HAL_UART_Receive_IT(huart_, &rx_isr_byte_, 1u);
+    }
     osThreadId_t waiter = const_cast<osThreadId_t>(rx_waiter_);
     if (waiter != nullptr) {
         (void)osThreadFlagsSet(waiter, kUartRxDoneFlag);
@@ -78,46 +88,86 @@ void BleUart::onRxCompleteFromIsr() {
 }
 
 void BleUart::onRxErrorFromIsr() {
-    rx_error_ = true;
-    osThreadId_t waiter = const_cast<osThreadId_t>(rx_waiter_);
-    if (waiter != nullptr) {
-        (void)osThreadFlagsSet(waiter, kUartRxDoneFlag);
+    if (!rx_active_ || (huart_ == nullptr)) {
+        return;
+    }
+    __HAL_UART_CLEAR_OREFLAG(huart_);
+    (void)HAL_UART_Receive_IT(huart_, &rx_isr_byte_, 1u);
+}
+
+bool BleUart::startRxCapture() {
+    if (huart_ == nullptr) {
+        return false;
+    }
+    rx_head_ = 0u;
+    rx_tail_ = 0u;
+    rx_waiter_ = osThreadGetId();
+    rx_active_ = true;
+    __HAL_UART_CLEAR_OREFLAG(huart_);
+    if (HAL_UART_Receive_IT(huart_, &rx_isr_byte_, 1u) != HAL_OK) {
+        rx_active_ = false;
+        rx_waiter_ = nullptr;
+        return false;
+    }
+    return true;
+}
+
+void BleUart::stopRxCapture() {
+    rx_active_ = false;
+    rx_waiter_ = nullptr;
+    if (huart_ != nullptr) {
+        (void)HAL_UART_AbortReceive(huart_);
+    }
+}
+
+bool BleUart::popRxByte(uint8_t& out, uint32_t timeout_ms) {
+    const uint32_t start = HAL_GetTick();
+    for (;;) {
+        if (rx_tail_ != rx_head_) {
+            out = rx_ring_[rx_tail_];
+            rx_tail_ = static_cast<uint8_t>((rx_tail_ + 1u) & kRxRingMask);
+            return true;
+        }
+        const uint32_t elapsed = HAL_GetTick() - start;
+        if (elapsed >= timeout_ms) {
+            return false;
+        }
+        osThreadId_t self = osThreadGetId();
+        if (self == nullptr) {
+            const uint32_t flags =
+                osThreadFlagsWait(kUartRxDoneFlag, osFlagsWaitAny, timeout_ms - elapsed);
+            if (((flags & 0x80000000u) != 0u) || (rx_tail_ == rx_head_)) {
+                return false;
+            }
+            continue;
+        }
+        (void)osThreadFlagsClear(kUartRxDoneFlag);
+        if (rx_tail_ != rx_head_) {
+            continue;
+        }
+        const uint32_t flags =
+            osThreadFlagsWait(kUartRxDoneFlag, osFlagsWaitAny, timeout_ms - elapsed);
+        if (((flags & 0x80000000u) != 0u) && (rx_tail_ == rx_head_)) {
+            return false;
+        }
     }
 }
 
 bool BleUart::receiveBytes(uint8_t* dst, uint16_t len, uint32_t timeout_ms) {
-    if ((huart_ == nullptr) || (dst == nullptr) || (len == 0u) || (timeout_ms == 0u)) {
+    if ((dst == nullptr) || (len == 0u) || (timeout_ms == 0u)) {
         return false;
     }
-
-    osThreadId_t self = osThreadGetId();
-    rx_done_ = false;
-    rx_error_ = false;
-    rx_waiter_ = self;
-    if (self != nullptr) {
-        (void)osThreadFlagsClear(kUartRxDoneFlag);
+    const uint32_t start = HAL_GetTick();
+    for (uint16_t i = 0u; i < len; ++i) {
+        const uint32_t elapsed = HAL_GetTick() - start;
+        if (elapsed >= timeout_ms) {
+            return false;
+        }
+        if (!popRxByte(dst[i], timeout_ms - elapsed)) {
+            return false;
+        }
     }
-
-    if (HAL_UART_Receive_IT(huart_, dst, len) != HAL_OK) {
-        rx_waiter_ = nullptr;
-        return false;
-    }
-
-    bool ok = false;
-    if (self != nullptr) {
-        const uint32_t flags = osThreadFlagsWait(kUartRxDoneFlag, osFlagsWaitAny, timeout_ms);
-        const bool timed_out = ((flags & 0x80000000u) != 0u);
-        ok = !timed_out && rx_done_ && !rx_error_;
-    } else {
-        /* Host unit test or pre-scheduler context: HAL_UART_Receive_IT completed inline. */
-        ok = rx_done_ && !rx_error_;
-    }
-
-    rx_waiter_ = nullptr;
-    if (!ok) {
-        (void)HAL_UART_AbortReceive(huart_);
-    }
-    return ok;
+    return true;
 }
 
 bool BleUart::waitForReady(uint32_t timeout_ms) {
@@ -206,28 +256,31 @@ BleUart::TransactResult BleUart::transactOnce(const uint8_t* tx_frame,
     std::memcpy(dma_buf_, tx_frame, tx_len);
 
     setUartEnabled(true);
-    __HAL_UART_CLEAR_OREFLAG(huart_);
-    pulseWakeup();
 
     TransactResult result = TransactResult::Failed;
-    if (waitForReady(kReadyTimeoutMs)) {
-        const HAL_StatusTypeDef rc =
-            HAL_UART_Transmit_DMA(huart_, dma_buf_, static_cast<uint16_t>(tx_len));
-        if ((rc == HAL_OK) && waitForTxComplete(kTxCompleteTimeoutMs)) {
-            if (receiveResponse(out_rsp, kAckTimeoutMs)) {
-                if (out_rsp.cmd == expected_rsp_cmd) {
-                    if ((expected_rsp_cmd != BLE_RSP_ACK) ||
-                        ((out_rsp.len == BLE_RSP_ACK_PAYLOAD_LEN) &&
-                         (out_rsp.payload[1] == BLE_STATUS_OK))) {
-                        result = TransactResult::Ok;
+    if (startRxCapture()) {
+        pulseWakeup();
+
+        if (waitForReady(kReadyTimeoutMs)) {
+            const HAL_StatusTypeDef rc =
+                HAL_UART_Transmit_DMA(huart_, dma_buf_, static_cast<uint16_t>(tx_len));
+            if ((rc == HAL_OK) && waitForTxComplete(kTxCompleteTimeoutMs)) {
+                if (receiveResponse(out_rsp, kAckTimeoutMs)) {
+                    if (out_rsp.cmd == expected_rsp_cmd) {
+                        if ((expected_rsp_cmd != BLE_RSP_ACK) ||
+                            ((out_rsp.len == BLE_RSP_ACK_PAYLOAD_LEN) &&
+                             (out_rsp.payload[1] == BLE_STATUS_OK))) {
+                            result = TransactResult::Ok;
+                        }
+                    } else if ((out_rsp.cmd == BLE_RSP_NACK) &&
+                               (out_rsp.len == BLE_RSP_ACK_PAYLOAD_LEN) &&
+                               (out_rsp.payload[1] == BLE_ERR_CRC)) {
+                        result = TransactResult::NackCrc;
                     }
-                } else if ((out_rsp.cmd == BLE_RSP_NACK) &&
-                           (out_rsp.len == BLE_RSP_ACK_PAYLOAD_LEN) &&
-                           (out_rsp.payload[1] == BLE_ERR_CRC)) {
-                    result = TransactResult::NackCrc;
                 }
             }
         }
+        stopRxCapture();
     }
 
     /* Immediately isolate UART lines so STM32 can return to STOP (~20-25 ms total awake). */

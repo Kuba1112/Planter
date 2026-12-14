@@ -65,8 +65,22 @@
 
 ### Planter v2.0 - Home assistant version
 
+<table border="0">
+  <tr>
+    <td><img src="docs/imgs/pcb2.png" width="400" alt="Planter 1"></td>
+    <td><img src="docs/imgs/pcb2-1.png" width="400" alt="Planter 2"></td>
+  </tr>
+</table>
+
+Various **Home Assistant views** available, adequate for varius parameter values:
 
 
+<table border="0">
+  <tr>
+    <td><img src="docs/imgs/HA-icon2.png" width="400" alt="Planter 1"></td>
+    <td><img src="docs/imgs/HA-icon3.png"width="400" alt="Planter 2"></td>
+  </tr>
+</table>
 
 
 

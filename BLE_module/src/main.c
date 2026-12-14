@@ -29,7 +29,7 @@
 #define UART_BYTE_TIMEOUT_MS  20u
 #define BLE_ADV_INT_MIN       0x0020u /* 20 ms (32 * 0.625 ms) */
 #define BLE_ADV_INT_MAX       0x0028u /* 25 ms (40 * 0.625 ms) */
-#define ADV_BURST_MS          70u     /* 3 full 3-channel adv events at 20-25 ms interval */
+#define ADV_BURST_MS          100u    /* 4-5 full 3-channel adv events at 20-25 ms interval */
 
 static const struct device *const uart_dev = DEVICE_DT_GET(DT_NODELABEL(uart0));
 static const struct device *const wdt_dev  = DEVICE_DT_GET(DT_NODELABEL(wdt0));

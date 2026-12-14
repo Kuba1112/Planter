@@ -77,6 +77,9 @@ private:
 
     void setUartEnabled(bool enable);
     void pulseWakeup();
+    bool startRxCapture();
+    void stopRxCapture();
+    bool popRxByte(uint8_t& out, uint32_t timeout_ms);
     bool receiveBytes(uint8_t* dst, uint16_t len, uint32_t timeout_ms);
     bool waitForReady(uint32_t timeout_ms);
     bool waitForTxComplete(uint32_t timeout_ms);
@@ -90,16 +93,22 @@ private:
                               uint8_t expected_rsp_cmd,
                               ble_bridge_frame_t& out_rsp);
 
+    static constexpr size_t kRxRingSize = 64u;
+    static constexpr uint8_t kRxRingMask = static_cast<uint8_t>(kRxRingSize - 1u);
+
     UART_HandleTypeDef* huart_;
     RTC_HandleTypeDef* hrtc_;
     rtos::Mutex& tx_mutex_;
     uint8_t dma_buf_[kMaxFrameSize]{};
+    uint8_t rx_ring_[kRxRingSize]{};
+    uint8_t rx_isr_byte_{0u};
+    volatile uint8_t rx_head_{0u};
+    volatile uint8_t rx_tail_{0u};
+    volatile bool rx_active_{false};
+    volatile void* rx_waiter_{nullptr};
     uint8_t consecutive_failures_{0u};
     uint32_t tx_error_count_{0u};
     uint32_t reset_count_{0u};
-    volatile void* rx_waiter_{nullptr};
-    volatile bool rx_done_{false};
-    volatile bool rx_error_{false};
 };
 
 } // namespace bsp
