@@ -1,11 +1,23 @@
 /**
  * @file stm32_i2c_bus.cpp
- * @brief Implementation of @ref bsp::Stm32I2cBus.
+ * @brief Implementation of @ref bsp::Stm32I2cBus with automatic I2C bus recovery and retry.
  */
 
 #include "stm32_i2c_bus.hpp"
 
 namespace bsp {
+
+namespace {
+constexpr uint8_t kRecoveryMaxClocks = 9u;
+constexpr uint32_t kRecoveryBitSpin  = 64u;
+
+inline void shortBusDelay() {
+    for (uint32_t i = 0u; i < kRecoveryBitSpin; ++i) {
+        volatile uint32_t sink = i;
+        (void)sink;
+    }
+}
+} // namespace
 
 const struct i2c_bus_ops Stm32I2cBus::kOps = {
     .write = &Stm32I2cBus::writeCb,
@@ -28,6 +40,47 @@ Stm32I2cBus* Stm32I2cBus::fromIface(struct i2c_bus* iface) {
     return node->owner;
 }
 
+void Stm32I2cBus::recoverBus() {
+    if (hi2c_ == nullptr) {
+        return;
+    }
+
+    (void)HAL_I2C_DeInit(hi2c_);
+
+    /* Bit-bang up to 9 SCL pulses on PB6/PB7 to release a slave holding SDA low,
+     * followed by a clean STOP condition, then re-initialize I2C1. */
+    GPIO_InitTypeDef gpio{};
+    gpio.Pin = GPIO_PIN_6 | GPIO_PIN_7;
+    gpio.Mode = GPIO_MODE_OUTPUT_OD;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOB, &gpio);
+
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6 | GPIO_PIN_7, GPIO_PIN_SET);
+    shortBusDelay();
+
+    for (uint8_t pulse = 0u; pulse < kRecoveryMaxClocks; ++pulse) {
+        if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_7) == GPIO_PIN_SET) {
+            break;
+        }
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_RESET);
+        shortBusDelay();
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_SET);
+        shortBusDelay();
+    }
+
+    /* Generate STOP: SDA low -> SCL high -> SDA high */
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_RESET);
+    shortBusDelay();
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, GPIO_PIN_SET);
+    shortBusDelay();
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, GPIO_PIN_SET);
+    shortBusDelay();
+
+    (void)HAL_I2C_Init(hi2c_);
+    ++recovery_count_;
+}
+
 driver_status_t Stm32I2cBus::writeCb(struct i2c_bus* iface,
                                      uint8_t dev_addr,
                                      const uint8_t* data,
@@ -42,13 +95,19 @@ driver_status_t Stm32I2cBus::writeCb(struct i2c_bus* iface,
         return DRIVER_STATUS_EBUSY;
     }
 
-    const HAL_StatusTypeDef rc = HAL_I2C_Master_Transmit(
-        self->hi2c_,
-        static_cast<uint16_t>(dev_addr << 1u),
-        const_cast<uint8_t*>(data),
-        static_cast<uint16_t>(len),
-        self->timeout_ms_);
-    return (rc == HAL_OK) ? DRIVER_STATUS_OK : DRIVER_STATUS_EIO;
+    const uint16_t addr8 = static_cast<uint16_t>(dev_addr << 1u);
+    HAL_StatusTypeDef rc = HAL_I2C_Master_Transmit(
+        self->hi2c_, addr8, const_cast<uint8_t*>(data), static_cast<uint16_t>(len), self->timeout_ms_);
+    if (rc != HAL_OK) {
+        self->recoverBus();
+        rc = HAL_I2C_Master_Transmit(
+            self->hi2c_, addr8, const_cast<uint8_t*>(data), static_cast<uint16_t>(len), self->timeout_ms_);
+    }
+    if (rc != HAL_OK) {
+        ++self->error_count_;
+        return DRIVER_STATUS_EIO;
+    }
+    return DRIVER_STATUS_OK;
 }
 
 driver_status_t Stm32I2cBus::readCb(struct i2c_bus* iface,
@@ -65,13 +124,19 @@ driver_status_t Stm32I2cBus::readCb(struct i2c_bus* iface,
         return DRIVER_STATUS_EBUSY;
     }
 
-    const HAL_StatusTypeDef rc = HAL_I2C_Master_Receive(
-        self->hi2c_,
-        static_cast<uint16_t>(dev_addr << 1u),
-        data,
-        static_cast<uint16_t>(len),
-        self->timeout_ms_);
-    return (rc == HAL_OK) ? DRIVER_STATUS_OK : DRIVER_STATUS_EIO;
+    const uint16_t addr8 = static_cast<uint16_t>(dev_addr << 1u);
+    HAL_StatusTypeDef rc = HAL_I2C_Master_Receive(
+        self->hi2c_, addr8, data, static_cast<uint16_t>(len), self->timeout_ms_);
+    if (rc != HAL_OK) {
+        self->recoverBus();
+        rc = HAL_I2C_Master_Receive(
+            self->hi2c_, addr8, data, static_cast<uint16_t>(len), self->timeout_ms_);
+    }
+    if (rc != HAL_OK) {
+        ++self->error_count_;
+        return DRIVER_STATUS_EIO;
+    }
+    return DRIVER_STATUS_OK;
 }
 
 driver_status_t Stm32I2cBus::memWriteCb(struct i2c_bus* iface,
@@ -89,15 +154,21 @@ driver_status_t Stm32I2cBus::memWriteCb(struct i2c_bus* iface,
         return DRIVER_STATUS_EBUSY;
     }
 
-    const HAL_StatusTypeDef rc = HAL_I2C_Mem_Write(
-        self->hi2c_,
-        static_cast<uint16_t>(dev_addr << 1u),
-        reg_addr,
-        I2C_MEMADD_SIZE_8BIT,
-        const_cast<uint8_t*>(data),
-        static_cast<uint16_t>(len),
-        self->timeout_ms_);
-    return (rc == HAL_OK) ? DRIVER_STATUS_OK : DRIVER_STATUS_EIO;
+    const uint16_t addr8 = static_cast<uint16_t>(dev_addr << 1u);
+    HAL_StatusTypeDef rc = HAL_I2C_Mem_Write(
+        self->hi2c_, addr8, reg_addr, I2C_MEMADD_SIZE_8BIT,
+        const_cast<uint8_t*>(data), static_cast<uint16_t>(len), self->timeout_ms_);
+    if (rc != HAL_OK) {
+        self->recoverBus();
+        rc = HAL_I2C_Mem_Write(
+            self->hi2c_, addr8, reg_addr, I2C_MEMADD_SIZE_8BIT,
+            const_cast<uint8_t*>(data), static_cast<uint16_t>(len), self->timeout_ms_);
+    }
+    if (rc != HAL_OK) {
+        ++self->error_count_;
+        return DRIVER_STATUS_EIO;
+    }
+    return DRIVER_STATUS_OK;
 }
 
 driver_status_t Stm32I2cBus::memReadCb(struct i2c_bus* iface,
@@ -115,15 +186,21 @@ driver_status_t Stm32I2cBus::memReadCb(struct i2c_bus* iface,
         return DRIVER_STATUS_EBUSY;
     }
 
-    const HAL_StatusTypeDef rc = HAL_I2C_Mem_Read(
-        self->hi2c_,
-        static_cast<uint16_t>(dev_addr << 1u),
-        reg_addr,
-        I2C_MEMADD_SIZE_8BIT,
-        data,
-        static_cast<uint16_t>(len),
-        self->timeout_ms_);
-    return (rc == HAL_OK) ? DRIVER_STATUS_OK : DRIVER_STATUS_EIO;
+    const uint16_t addr8 = static_cast<uint16_t>(dev_addr << 1u);
+    HAL_StatusTypeDef rc = HAL_I2C_Mem_Read(
+        self->hi2c_, addr8, reg_addr, I2C_MEMADD_SIZE_8BIT,
+        data, static_cast<uint16_t>(len), self->timeout_ms_);
+    if (rc != HAL_OK) {
+        self->recoverBus();
+        rc = HAL_I2C_Mem_Read(
+            self->hi2c_, addr8, reg_addr, I2C_MEMADD_SIZE_8BIT,
+            data, static_cast<uint16_t>(len), self->timeout_ms_);
+    }
+    if (rc != HAL_OK) {
+        ++self->error_count_;
+        return DRIVER_STATUS_EIO;
+    }
+    return DRIVER_STATUS_OK;
 }
 
 } // namespace bsp

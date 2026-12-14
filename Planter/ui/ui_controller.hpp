@@ -29,6 +29,8 @@ public:
     static constexpr uint32_t kInactivityTimeoutMs = 20000u;
     static constexpr uint32_t kCalibTimeoutMs      = 120000u;
 
+    using DiagnosticsProvider = DiagnosticsInfo (*)(void* ctx);
+
     UiController(DisplayRenderer& renderer,
                  domain::TelemetryStore& telemetry,
                  domain::SettingsStore& settings,
@@ -39,6 +41,9 @@ public:
                  domain::ports::IButtons& buttons,
                  domain::ports::ISystemClock& clock,
                  domain::TaskWatchdog* watchdog = nullptr);
+
+    /** @brief Register optional callback supplying FW version, reset reason, and I2C counters. */
+    void setDiagnosticsProvider(DiagnosticsProvider provider, void* ctx);
 
     /** @brief Draw the initial Home screen frame. */
     void showHome();
@@ -59,7 +64,7 @@ public:
     void wakeup();
 
     /**
-     * @brief Run the Details screen until button press or inactivity timeout.
+     * @brief Run the Details screen (Button C opens Diagnostics screen; A/B exit to Home).
      * @return true if exited due to inactivity timeout, false on button press.
      */
     bool runDetailsScreen();
@@ -77,6 +82,7 @@ public:
     bool runSettingsMenu();
 
 private:
+    bool runDiagnosticsScreen();
     bool runLightLuxScreen();
     bool askCalibration(domain::UserSettings& draft);
     bool runCalibration(domain::UserSettings& draft);
@@ -94,6 +100,8 @@ private:
     domain::ports::IButtons& buttons_;
     domain::ports::ISystemClock& clock_;
     domain::TaskWatchdog* watchdog_;
+    DiagnosticsProvider diagnostics_provider_{nullptr};
+    void* diagnostics_ctx_{nullptr};
     domain::WateringPhase last_watering_phase_{domain::WateringPhase::Idle};
 };
 

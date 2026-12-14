@@ -58,9 +58,20 @@ void Safety_CaptureResetReason(void);
 void Safety_HandleFatalFault(safety_fault_code_t code, uint32_t pc, uint32_t lr);
 
 /**
+ * @brief Extract stacked LR (index 5) and PC (index 6) from Cortex-M3 exception frame
+ *        and delegate to @ref Safety_HandleFatalFault.
+ */
+void Safety_HandleFaultFromStack(const uint32_t* fault_stack, safety_fault_code_t code);
+
+/**
  * @brief Return pointer to the current diagnostics record in .noinit RAM.
  */
 const safety_fault_record_t* Safety_GetFaultRecord(void);
+
+/**
+ * @brief Return a compact human-readable label for the latest reset/fault cause (for OLED UI).
+ */
+const char* Safety_ResetReasonLabel(const safety_fault_record_t* rec);
 
 #ifdef __cplusplus
 }

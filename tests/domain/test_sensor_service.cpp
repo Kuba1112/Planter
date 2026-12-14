@@ -172,4 +172,49 @@ TEST_F(SensorServiceTest, SampleSoilAndBatteryPublishTelemetry) {
     EXPECT_EQ(telemetry_.snapshot().battery_pct, 65u);
 }
 
+TEST_F(SensorServiceTest, ConsecutiveAirAndLightErrorsInvalidateTelemetryAndTriggerLazyReinit) {
+    telemetry_.updateAir(2200, 55u);
+    telemetry_.updateLight(800u);
+    ASSERT_TRUE(telemetry_.snapshot().air_valid);
+    ASSERT_TRUE(telemetry_.snapshot().light_valid);
+
+    uint32_t air_reinit_calls = 0u;
+    uint32_t light_reinit_calls = 0u;
+    service_.setAirReinitCallback(
+        [](void* ctx) -> bool {
+            ++(*static_cast<uint32_t*>(ctx));
+            return true;
+        },
+        &air_reinit_calls);
+    service_.setLightReinitCallback(
+        [](void* ctx) -> bool {
+            ++(*static_cast<uint32_t*>(ctx));
+            return true;
+        },
+        &light_reinit_calls);
+
+    // First 2 failures keep validity intact and do not re-init yet
+    state_.air_read_status = DRIVER_STATUS_EIO;
+    EXPECT_FALSE(service_.sampleAir());
+    EXPECT_FALSE(service_.sampleAir());
+    EXPECT_TRUE(telemetry_.snapshot().air_valid);
+    EXPECT_EQ(air_reinit_calls, 0u);
+
+    // 3rd consecutive failure invalidates air telemetry and triggers lazy re-init
+    EXPECT_FALSE(service_.sampleAir());
+    EXPECT_FALSE(telemetry_.snapshot().air_valid);
+    EXPECT_EQ(air_reinit_calls, 1u);
+
+    // Same for light sensor
+    state_.light_read_statuses = {DRIVER_STATUS_EIO, DRIVER_STATUS_EIO, DRIVER_STATUS_EIO};
+    EXPECT_FALSE(service_.sampleLightMedian());
+    EXPECT_FALSE(service_.sampleLightMedian());
+    EXPECT_TRUE(telemetry_.snapshot().light_valid);
+    EXPECT_EQ(light_reinit_calls, 0u);
+
+    EXPECT_FALSE(service_.sampleLightMedian());
+    EXPECT_FALSE(telemetry_.snapshot().light_valid);
+    EXPECT_EQ(light_reinit_calls, 1u);
+}
+
 } // namespace

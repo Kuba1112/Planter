@@ -41,11 +41,12 @@ _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _Min_Heap_Size = 0x200; /* required amount of heap */
 _Min_Stack_Size = 0x400; /* required amount of stack */
 
-/* Memories definition */
+/* Memories definition: reserve top 2 KB (pages 62 & 63) exclusively for A/B NVM journal */
 MEMORY
 {
   RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 20K
-  FLASH    (rx)    : ORIGIN = 0x8000000,   LENGTH = 64K
+  FLASH    (rx)   : ORIGIN = 0x08000000,   LENGTH = 62K
+  NVM      (rw)   : ORIGIN = 0x0800F800,   LENGTH = 2K
 }
 
 /* Sections */
@@ -57,6 +58,14 @@ SECTIONS
   {
     . = ALIGN(4);
     KEEP(*(.isr_vector)) /* Startup code */
+    . = ALIGN(4);
+  } >FLASH
+
+  /* Fixed-offset firmware metadata header (readable directly from .bin images) */
+  .fw_header :
+  {
+    . = ALIGN(4);
+    KEEP(*(.fw_header))
     . = ALIGN(4);
   } >FLASH
 

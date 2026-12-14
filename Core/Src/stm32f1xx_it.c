@@ -58,12 +58,23 @@
 /* External variables --------------------------------------------------------*/
 extern ADC_HandleTypeDef hadc1;
 extern RTC_HandleTypeDef hrtc;
-extern TIM_HandleTypeDef htim3;
 extern DMA_HandleTypeDef hdma_usart1_tx;
 extern TIM_HandleTypeDef htim4;
 
 /* USER CODE BEGIN EV */
 extern UART_HandleTypeDef huart1;
+
+#define SAFETY_FAULT_TRAMPOLINE(fault_code)      \
+  __asm volatile(                                \
+      "tst lr, #4                         \n"    \
+      "ite eq                             \n"    \
+      "mrseq r0, msp                      \n"    \
+      "mrsne r0, psp                      \n"    \
+      "movs r1, %[code]                   \n"    \
+      "b Safety_HandleFaultFromStack      \n"    \
+      :                                          \
+      : [code] "I" (fault_code)                  \
+  )
 
 /* USER CODE END EV */
 
@@ -86,63 +97,43 @@ void NMI_Handler(void)
 }
 
 /**
-  * @brief This function handles Hard fault interrupt.
+  * @brief This function handles Hard fault interrupt (captures real stacked PC/LR).
   */
-void HardFault_Handler(void)
+__attribute__((naked)) void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-  Safety_HandleFatalFault(SAFETY_FAULT_HARDFAULT, 0u, 0u);
+  SAFETY_FAULT_TRAMPOLINE(SAFETY_FAULT_HARDFAULT);
   /* USER CODE END HardFault_IRQn 0 */
-  while (1)
-  {
-    /* USER CODE BEGIN W1_HardFault_IRQn 0 */
-    /* USER CODE END W1_HardFault_IRQn 0 */
-  }
 }
 
 /**
-  * @brief This function handles Memory management fault.
+  * @brief This function handles Memory management fault (captures real stacked PC/LR).
   */
-void MemManage_Handler(void)
+__attribute__((naked)) void MemManage_Handler(void)
 {
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
-  Safety_HandleFatalFault(SAFETY_FAULT_MEMMANAGE, 0u, 0u);
+  SAFETY_FAULT_TRAMPOLINE(SAFETY_FAULT_MEMMANAGE);
   /* USER CODE END MemoryManagement_IRQn 0 */
-  while (1)
-  {
-    /* USER CODE BEGIN W1_MemoryManagement_IRQn 0 */
-    /* USER CODE END W1_MemoryManagement_IRQn 0 */
-  }
 }
 
 /**
-  * @brief This function handles Prefetch fault, memory access fault.
+  * @brief This function handles Prefetch fault, memory access fault (captures real stacked PC/LR).
   */
-void BusFault_Handler(void)
+__attribute__((naked)) void BusFault_Handler(void)
 {
   /* USER CODE BEGIN BusFault_IRQn 0 */
-  Safety_HandleFatalFault(SAFETY_FAULT_BUSFAULT, 0u, 0u);
+  SAFETY_FAULT_TRAMPOLINE(SAFETY_FAULT_BUSFAULT);
   /* USER CODE END BusFault_IRQn 0 */
-  while (1)
-  {
-    /* USER CODE BEGIN W1_BusFault_IRQn 0 */
-    /* USER CODE END W1_BusFault_IRQn 0 */
-  }
 }
 
 /**
-  * @brief This function handles Undefined instruction or illegal state.
+  * @brief This function handles Undefined instruction or illegal state (captures real stacked PC/LR).
   */
-void UsageFault_Handler(void)
+__attribute__((naked)) void UsageFault_Handler(void)
 {
   /* USER CODE BEGIN UsageFault_IRQn 0 */
-  Safety_HandleFatalFault(SAFETY_FAULT_USAGEFAULT, 0u, 0u);
+  SAFETY_FAULT_TRAMPOLINE(SAFETY_FAULT_USAGEFAULT);
   /* USER CODE END UsageFault_IRQn 0 */
-  while (1)
-  {
-    /* USER CODE BEGIN W1_UsageFault_IRQn 0 */
-    /* USER CODE END W1_UsageFault_IRQn 0 */
-  }
 }
 
 /**
@@ -227,12 +218,8 @@ void EXTI9_5_IRQHandler(void)
 void TIM3_IRQHandler(void)
 {
   /* USER CODE BEGIN TIM3_IRQn 0 */
-
+  /* TIM3 unused */
   /* USER CODE END TIM3_IRQn 0 */
-  HAL_TIM_IRQHandler(&htim3);
-  /* USER CODE BEGIN TIM3_IRQn 1 */
-
-  /* USER CODE END TIM3_IRQn 1 */
 }
 
 /**

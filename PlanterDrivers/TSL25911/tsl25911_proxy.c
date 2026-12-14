@@ -22,6 +22,8 @@
 #define TSL25911_LUX_DF         408LL
 #define TSL25911_I2C_ADDR_MIN   0x08u
 #define TSL25911_I2C_ADDR_MAX   0x77u
+#define TSL25911_SAT_100MS      36000u
+#define TSL25911_SAT_OTHER      64000u
 
 /* ---------- Private helpers (lookup tables, marshal, unmarshal) ---------- */
 
@@ -103,9 +105,30 @@ static void tsl25911_unmarshal_data(const uint8_t raw[TSL25911_RAW_FRAME_LEN],
 
     if (cpl_x1000 <= 0LL) {
         out->lux = 0u;
+        out->saturated = false;
         return;
     }
 
+    const uint16_t sat_limit = (cfg->integration_time == TSL25911_INT_100MS)
+                                   ? TSL25911_SAT_100MS
+                                   : TSL25911_SAT_OTHER;
+    if ((ch0 >= sat_limit) || (ch1 >= sat_limit)) {
+        out->saturated = true;
+        if (cfg->gain == TSL25911_GAIN_LOW) {
+            out->lux = TSL25911_SATURATED_LUX_FALLBACK;
+        } else {
+            int64_t sat_lux = ((int64_t)sat_limit * 1000LL) / cpl_x1000;
+            if (sat_lux < 1LL) {
+                sat_lux = 1LL;
+            } else if (sat_lux > (int64_t)TSL25911_SATURATED_LUX_FALLBACK) {
+                sat_lux = (int64_t)TSL25911_SATURATED_LUX_FALLBACK;
+            }
+            out->lux = (uint32_t)sat_lux;
+        }
+        return;
+    }
+
+    out->saturated = false;
     const int64_t lux1 = (((int64_t)ch0 * 1000LL) - ((int64_t)ch1 * 1640LL)) / cpl_x1000;
     const int64_t lux2 = (((int64_t)ch0 * 590LL) - ((int64_t)ch1 * 860LL)) / cpl_x1000;
     int64_t lux = (lux1 > lux2) ? lux1 : lux2;
@@ -271,5 +294,37 @@ driver_status_t tsl25911_proxy_get_integration_time_ms(const struct tsl25911_pro
     }
 
     *out_ms = ms;
+    return DRIVER_STATUS_OK;
+}
+
+driver_status_t tsl25911_proxy_set_gain(struct tsl25911_proxy *self,
+                                        enum tsl25911_gain gain)
+{
+    uint8_t control_reg = 0u;
+
+    if (self == NULL) {
+        return DRIVER_STATUS_EINVAL;
+    }
+    if (!self->is_initialized || (self->bus == NULL)) {
+        return DRIVER_STATUS_ESTATE;
+    }
+
+    driver_status_t rc = tsl25911_marshal_control(gain,
+                                                  self->config.integration_time,
+                                                  &control_reg);
+    if (rc != DRIVER_STATUS_OK) {
+        return rc;
+    }
+
+    rc = i2c_bus_mem_write(self->bus,
+                           self->config.i2c_address,
+                           (uint8_t)(TSL25911_CMD_NORMAL | TSL25911_REG_CONTROL),
+                           &control_reg,
+                           1u);
+    if (rc != DRIVER_STATUS_OK) {
+        return DRIVER_STATUS_EIO;
+    }
+
+    self->config.gain = gain;
     return DRIVER_STATUS_OK;
 }

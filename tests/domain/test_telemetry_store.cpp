@@ -16,6 +16,10 @@ TEST(TelemetryStoreTest, UpdatesEachDomainFieldIndependently) {
     store.updateBattery(395u, 72u);
 
     const domain::TelemetrySnapshot snap = store.snapshot();
+    EXPECT_TRUE(snap.air_valid);
+    EXPECT_TRUE(snap.light_valid);
+    EXPECT_TRUE(snap.soil_valid);
+    EXPECT_TRUE(snap.battery_valid);
     EXPECT_EQ(snap.temp_c_x100, 2345);
     EXPECT_EQ(snap.air_hum_pct, 58u);
     EXPECT_EQ(snap.light_lux, 12345u);
@@ -24,9 +28,20 @@ TEST(TelemetryStoreTest, UpdatesEachDomainFieldIndependently) {
     EXPECT_EQ(snap.battery_centi_v, 395u);
     EXPECT_EQ(snap.battery_pct, 72u);
 
-    // Partial update preserves all other fields
+    // Invalidating air/light clears only their validity flags
+    store.invalidateAir();
+    store.invalidateLight();
+    const domain::TelemetrySnapshot snap_inv = store.snapshot();
+    EXPECT_FALSE(snap_inv.air_valid);
+    EXPECT_FALSE(snap_inv.light_valid);
+    EXPECT_TRUE(snap_inv.soil_valid);
+    EXPECT_TRUE(snap_inv.battery_valid);
+
+    // Partial update preserves all other fields and re-validates air
     store.updateAir(-125, 99u);
     const domain::TelemetrySnapshot snap2 = store.snapshot();
+    EXPECT_TRUE(snap2.air_valid);
+    EXPECT_FALSE(snap2.light_valid);
     EXPECT_EQ(snap2.temp_c_x100, -125);
     EXPECT_EQ(snap2.air_hum_pct, 99u);
     EXPECT_EQ(snap2.light_lux, 12345u);

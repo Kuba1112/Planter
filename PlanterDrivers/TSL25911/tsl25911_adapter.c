@@ -8,6 +8,22 @@
 
 /** Safety margin added to the TSL25911 integration cycle before reading ADC registers. */
 #define TSL25911_INTEGRATION_MARGIN_MS 20u
+/** Low-light raw channel threshold below which AGC steps gain up for better resolution. */
+#define TSL25911_AGC_LOW_THRESHOLD     100u
+
+static void tsl25911_adapter_update_agc(struct tsl25911_proxy *proxy,
+                                        const struct tsl25911_data *data)
+{
+    if (data->saturated && (proxy->config.gain > TSL25911_GAIN_LOW)) {
+        const enum tsl25911_gain next_gain = (enum tsl25911_gain)((uint8_t)proxy->config.gain - 1u);
+        (void)tsl25911_proxy_set_gain(proxy, next_gain);
+    } else if ((!data->saturated) &&
+               (data->ch0 < TSL25911_AGC_LOW_THRESHOLD) &&
+               (proxy->config.gain < TSL25911_GAIN_HIGH)) {
+        const enum tsl25911_gain next_gain = (enum tsl25911_gain)((uint8_t)proxy->config.gain + 1u);
+        (void)tsl25911_proxy_set_gain(proxy, next_gain);
+    }
+}
 
 /**
  * @brief Virtual API @c start implementation for @ref tsl25911_adapter.
@@ -70,6 +86,9 @@ static driver_status_t tsl25911_adapter_read(struct light_sensor *iface,
 
     struct tsl25911_data raw_data;
     const driver_status_t read_rc = tsl25911_proxy_read_data(self->proxy, &raw_data);
+    if (read_rc == DRIVER_STATUS_OK) {
+        tsl25911_adapter_update_agc(self->proxy, &raw_data);
+    }
     const driver_status_t disable_rc = tsl25911_proxy_disable(self->proxy);
 
     if (read_rc != DRIVER_STATUS_OK) {

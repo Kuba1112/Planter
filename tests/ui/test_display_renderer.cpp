@@ -117,4 +117,35 @@ TEST_F(DisplayRendererTest, RenderWateringFaultScreenPopulatesFramebufferAndFlus
     EXPECT_TRUE(any_pixel_set);
 }
 
+TEST_F(DisplayRendererTest, RenderDiagnosticsScreenHandlesNoFaultAndHexPc) {
+    ui::DisplayRenderer renderer(disp_.handle());
+    renderer.flush();
+    disp_.clearCapturedWrites();
+
+    ui::DiagnosticsInfo info{};
+    info.fw_version = "v1.0.0-54b1feb";
+    info.last_reset = "POR";
+    info.reset_count = 1u;
+    info.last_fault_pc = 0u;
+    info.i2c_recoveries = 0u;
+    info.i2c_errors = 0u;
+
+    renderer.renderDiagnosticsScreen(info);
+    renderer.flush();
+    EXPECT_FALSE(disp_.writes().empty());
+    const auto fb_no_fault = renderer.framebuffer();
+
+    disp_.clearCapturedWrites();
+    info.last_reset = "HFAULT";
+    info.reset_count = 3u;
+    info.last_fault_pc = 0x08004A1Cu;
+    info.i2c_recoveries = 2u;
+    info.i2c_errors = 5u;
+
+    renderer.renderDiagnosticsScreen(info);
+    renderer.flush();
+    EXPECT_FALSE(disp_.writes().empty());
+    EXPECT_NE(renderer.framebuffer(), fb_no_fault);
+}
+
 } // namespace

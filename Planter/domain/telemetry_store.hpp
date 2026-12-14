@@ -20,6 +20,10 @@ struct TelemetrySnapshot {
     uint32_t light_lux{0u};
     uint16_t battery_centi_v{0u};
     uint8_t battery_pct{0u};
+    bool air_valid{false};
+    bool light_valid{false};
+    bool soil_valid{false};
+    bool battery_valid{false};
 };
 
 /**
@@ -40,6 +44,12 @@ public:
 
     /** @brief Update battery voltage (0.01 V) and SoC percentage. */
     void updateBattery(uint16_t centi_v, uint8_t pct);
+
+    /** @brief Mark ambient air telemetry invalid (e.g. after consecutive I2C/CRC failures). */
+    void invalidateAir();
+
+    /** @brief Mark ambient light telemetry invalid (e.g. after consecutive I2C failures). */
+    void invalidateLight();
 
     /** @return Consistent copy of all latest telemetry fields. */
     TelemetrySnapshot snapshot() const;

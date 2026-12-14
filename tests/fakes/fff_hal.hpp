@@ -11,6 +11,7 @@ extern "C" {
 
 DECLARE_FAKE_VOID_FUNC(HAL_GPIO_Init, GPIO_TypeDef*, GPIO_InitTypeDef*);
 DECLARE_FAKE_VOID_FUNC(HAL_GPIO_WritePin, GPIO_TypeDef*, uint16_t, GPIO_PinState);
+DECLARE_FAKE_VALUE_FUNC(GPIO_PinState, HAL_GPIO_ReadPin, GPIO_TypeDef*, uint16_t);
 
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_ADC_ConfigChannel, ADC_HandleTypeDef*, ADC_ChannelConfTypeDef*);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_ADC_Start, ADC_HandleTypeDef*);
@@ -25,6 +26,8 @@ DECLARE_FAKE_VOID_FUNC(HAL_SuspendTick);
 DECLARE_FAKE_VOID_FUNC(HAL_ResumeTick);
 DECLARE_FAKE_VOID_FUNC(HAL_PWR_EnterSTOPMode, uint32_t, uint8_t);
 
+DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Init, I2C_HandleTypeDef*);
+DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_DeInit, I2C_HandleTypeDef*);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Master_Transmit, I2C_HandleTypeDef*, uint16_t, uint8_t*, uint16_t, uint32_t);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Master_Receive, I2C_HandleTypeDef*, uint16_t, uint8_t*, uint16_t, uint32_t);
 DECLARE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Mem_Write, I2C_HandleTypeDef*, uint16_t, uint16_t, uint16_t, uint8_t*, uint16_t, uint32_t);

@@ -28,6 +28,16 @@ enum class Align : uint8_t {
     Right
 };
 
+/** @brief Service/RMA diagnostics snapshot rendered on the Diagnostics screen. */
+struct DiagnosticsInfo {
+    const char* fw_version{"unknown"};
+    const char* last_reset{"OK"};
+    uint32_t    reset_count{0u};
+    uint32_t    last_fault_pc{0u};
+    uint32_t    i2c_recoveries{0u};
+    uint32_t    i2c_errors{0u};
+};
+
 /**
  * @brief Renders primitives, fonts, icons, and PlantCare screens into a 128x64 RAM framebuffer
  *        and flushes only modified pages over the hardware-agnostic @ref display Virtual API.
@@ -177,6 +187,9 @@ public:
                                    const char* line1,
                                    const char* line2,
                                    const char* line3 = nullptr);
+
+    /** @brief Render the service/RMA diagnostics screen (FW version, resets, fault PC, I2C health). */
+    void renderDiagnosticsScreen(const DiagnosticsInfo& info);
 
 private:
     static const assets::BigGlyph* findBigGlyph(char ch);

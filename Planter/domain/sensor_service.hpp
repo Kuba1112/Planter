@@ -22,6 +22,9 @@ namespace domain {
  */
 class SensorService {
 public:
+    static constexpr uint8_t kMaxConsecutiveErrors = 3u;
+    using ReinitFn = bool (*)(void*);
+
     SensorService(struct air_sensor* air,
                   struct light_sensor* light,
                   ports::ISoilAdc& soil_adc,
@@ -45,8 +48,16 @@ public:
     /** @brief Measure battery voltage and SoC %, store and return percentage. */
     uint8_t sampleBattery();
 
+    /** @brief Register optional lazy re-init callback invoked after consecutive air errors. */
+    void setAirReinitCallback(ReinitFn fn, void* ctx);
+
+    /** @brief Register optional lazy re-init callback invoked after consecutive light errors. */
+    void setLightReinitCallback(ReinitFn fn, void* ctx);
+
 private:
     static uint32_t median3(uint32_t a, uint32_t b, uint32_t c);
+    void onAirError();
+    void onLightError();
 
     struct air_sensor* air_;
     struct light_sensor* light_;
@@ -55,6 +66,12 @@ private:
     const SettingsStore& settings_;
     TelemetryStore& telemetry_;
     ports::ISystemClock& clock_;
+    ReinitFn air_reinit_fn_{nullptr};
+    void* air_reinit_ctx_{nullptr};
+    ReinitFn light_reinit_fn_{nullptr};
+    void* light_reinit_ctx_{nullptr};
+    uint8_t air_err_streak_{0u};
+    uint8_t light_err_streak_{0u};
 };
 
 } // namespace domain

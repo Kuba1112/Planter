@@ -82,6 +82,52 @@ void Safety_HandleFatalFault(safety_fault_code_t code, uint32_t pc, uint32_t lr)
     for (;;) {}
 }
 
+void Safety_HandleFaultFromStack(const uint32_t* fault_stack, safety_fault_code_t code) {
+    const uint32_t lr = (fault_stack != 0) ? fault_stack[5] : 0u;
+    const uint32_t pc = (fault_stack != 0) ? fault_stack[6] : 0u;
+    Safety_HandleFatalFault(code, pc, lr);
+}
+
 const safety_fault_record_t* Safety_GetFaultRecord(void) {
     return &s_fault_record;
+}
+
+const char* Safety_ResetReasonLabel(const safety_fault_record_t* rec) {
+    if ((rec == 0) || !safety_record_is_valid(rec)) {
+        return "UNKNOWN";
+    }
+    const uint32_t csr = rec->last_rcc_csr;
+    if ((csr & RCC_CSR_IWDGRSTF) != 0u) {
+        return "IWDG";
+    }
+    if ((csr & RCC_CSR_WWDGRSTF) != 0u) {
+        return "WWDG";
+    }
+    if (((csr & RCC_CSR_SFTRSTF) != 0u) && (rec->last_fault_code != SAFETY_FAULT_NONE)) {
+        switch ((safety_fault_code_t)rec->last_fault_code) {
+            case SAFETY_FAULT_HARDFAULT:      return "HFAULT";
+            case SAFETY_FAULT_MEMMANAGE:      return "MEMFLT";
+            case SAFETY_FAULT_BUSFAULT:       return "BUSFLT";
+            case SAFETY_FAULT_USAGEFAULT:     return "USGFLT";
+            case SAFETY_FAULT_NMI:            return "NMI";
+            case SAFETY_FAULT_ERROR_HANDLER:  return "ERRHDL";
+            case SAFETY_FAULT_ASSERT:         return "ASSERT";
+            case SAFETY_FAULT_STACK_OVERFLOW: return "STKOVF";
+            case SAFETY_FAULT_MALLOC_FAILED:  return "MALLOC";
+            default:                          return "FAULT";
+        }
+    }
+    if ((csr & RCC_CSR_SFTRSTF) != 0u) {
+        return "SOFT";
+    }
+    if ((csr & RCC_CSR_LPWRRSTF) != 0u) {
+        return "LPWR";
+    }
+    if ((csr & RCC_CSR_PORRSTF) != 0u) {
+        return "POR";
+    }
+    if ((csr & RCC_CSR_PINRSTF) != 0u) {
+        return "PIN";
+    }
+    return "OK";
 }

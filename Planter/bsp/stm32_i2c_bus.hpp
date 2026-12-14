@@ -33,11 +33,19 @@ public:
     /** @return Pointer to the C Virtual API @ref i2c_bus interface. */
     struct i2c_bus* asI2cBus() { return &node_.base; }
 
+    /** @return Total number of I2C bus recovery sequences triggered since boot. */
+    uint32_t recoveryCount() const { return recovery_count_; }
+
+    /** @return Total number of unrecovered I2C transaction failures since boot. */
+    uint32_t errorCount() const { return error_count_; }
+
 private:
     struct Node {
         struct i2c_bus base;
         Stm32I2cBus* owner;
     };
+
+    void recoverBus();
 
     static Stm32I2cBus* fromIface(struct i2c_bus* iface);
     static driver_status_t writeCb(struct i2c_bus* iface, uint8_t dev_addr, const uint8_t* data, size_t len);
@@ -51,6 +59,8 @@ private:
     I2C_HandleTypeDef* hi2c_;
     rtos::Mutex& mutex_;
     uint32_t timeout_ms_;
+    uint32_t recovery_count_{0u};
+    uint32_t error_count_{0u};
 };
 
 } // namespace bsp

@@ -35,6 +35,11 @@ UiController::UiController(DisplayRenderer& renderer,
       clock_(clock),
       watchdog_(watchdog) {}
 
+void UiController::setDiagnosticsProvider(DiagnosticsProvider provider, void* ctx) {
+    diagnostics_provider_ = provider;
+    diagnostics_ctx_ = ctx;
+}
+
 void UiController::checkinWatchdog() {
     if (watchdog_ != nullptr) {
         watchdog_->checkin(domain::WatchdogTask::Gui);
@@ -126,6 +131,31 @@ bool UiController::runDetailsScreen() {
             return true;
         }
         if (buttons_.consumeClick(ButtonId::A) ||
+            buttons_.consumeClick(ButtonId::B)) {
+            return false;
+        }
+        if (buttons_.consumeClick(ButtonId::C)) {
+            return runDiagnosticsScreen();
+        }
+        clock_.delayMs(kMenuPollStepMs);
+    }
+    return true;
+}
+
+bool UiController::runDiagnosticsScreen() {
+    const DiagnosticsInfo info = (diagnostics_provider_ != nullptr)
+                                     ? diagnostics_provider_(diagnostics_ctx_)
+                                     : DiagnosticsInfo{};
+    renderer_.renderDiagnosticsScreen(info);
+    renderer_.flush();
+
+    const uint32_t opened_at = clock_.nowMs();
+    for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
+        checkinWatchdog();
+        if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
+            return true;
+        }
+        if (buttons_.consumeClick(ButtonId::A) ||
             buttons_.consumeClick(ButtonId::B) ||
             buttons_.consumeClick(ButtonId::C)) {
             return false;
@@ -140,6 +170,7 @@ bool UiController::runLightLuxScreen() {
     const uint32_t opened_at = clock_.nowMs();
 
     for (uint32_t i = 0u; i < kMaxUiLoopIter; ++i) {
+        checkinWatchdog();
         if ((clock_.nowMs() - opened_at) > kInactivityTimeoutMs) {
             return true;
         }

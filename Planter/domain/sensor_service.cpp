@@ -1,6 +1,6 @@
 /**
  * @file sensor_service.cpp
- * @brief Implementation of @ref domain::SensorService.
+ * @brief Implementation of @ref domain::SensorService with error tracking and lazy re-init.
  */
 
 #include "sensor_service.hpp"
@@ -23,6 +23,44 @@ SensorService::SensorService(struct air_sensor* air,
       telemetry_(telemetry),
       clock_(clock) {}
 
+void SensorService::setAirReinitCallback(ReinitFn fn, void* ctx) {
+    air_reinit_fn_ = fn;
+    air_reinit_ctx_ = ctx;
+}
+
+void SensorService::setLightReinitCallback(ReinitFn fn, void* ctx) {
+    light_reinit_fn_ = fn;
+    light_reinit_ctx_ = ctx;
+}
+
+void SensorService::onAirError() {
+    if (air_err_streak_ < 0xFFu) {
+        ++air_err_streak_;
+    }
+    if (air_err_streak_ >= kMaxConsecutiveErrors) {
+        telemetry_.invalidateAir();
+        if (air_reinit_fn_ != nullptr) {
+            if (air_reinit_fn_(air_reinit_ctx_)) {
+                air_err_streak_ = 0u;
+            }
+        }
+    }
+}
+
+void SensorService::onLightError() {
+    if (light_err_streak_ < 0xFFu) {
+        ++light_err_streak_;
+    }
+    if (light_err_streak_ >= kMaxConsecutiveErrors) {
+        telemetry_.invalidateLight();
+        if (light_reinit_fn_ != nullptr) {
+            if (light_reinit_fn_(light_reinit_ctx_)) {
+                light_err_streak_ = 0u;
+            }
+        }
+    }
+}
+
 uint32_t SensorService::median3(uint32_t a, uint32_t b, uint32_t c) {
     if (a > b) { const uint32_t t = a; a = b; b = t; }
     if (b > c) { const uint32_t t = b; b = c; c = t; }
@@ -33,6 +71,7 @@ uint32_t SensorService::median3(uint32_t a, uint32_t b, uint32_t c) {
 bool SensorService::sampleAir() {
     uint32_t wait_ms = 0u;
     if (air_sensor_start(air_, &wait_ms) != DRIVER_STATUS_OK) {
+        onAirError();
         return false;
     }
     if (wait_ms > 0u) {
@@ -41,9 +80,11 @@ bool SensorService::sampleAir() {
 
     struct air_sensor_data data{};
     if (air_sensor_read(air_, &data) != DRIVER_STATUS_OK) {
+        onAirError();
         return false;
     }
 
+    air_err_streak_ = 0u;
     telemetry_.updateAir(data.temperature_c_x100, data.humidity_pct);
     return true;
 }
@@ -54,6 +95,7 @@ bool SensorService::sampleLightMedian() {
     for (size_t i = 0u; i < samples.size(); ++i) {
         uint32_t wait_ms = 0u;
         if (light_sensor_start(light_, &wait_ms) != DRIVER_STATUS_OK) {
+            onLightError();
             return false;
         }
         if (wait_ms > 0u) {
@@ -62,11 +104,13 @@ bool SensorService::sampleLightMedian() {
 
         struct light_sensor_data data{};
         if (light_sensor_read(light_, &data) != DRIVER_STATUS_OK) {
+            onLightError();
             return false;
         }
         samples[i] = data.lux;
     }
 
+    light_err_streak_ = 0u;
     telemetry_.updateLight(median3(samples[0], samples[1], samples[2]));
     return true;
 }

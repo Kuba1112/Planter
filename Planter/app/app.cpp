@@ -6,6 +6,8 @@
 #include "app.hpp"
 #include <array>
 #include "bthome_secrets.h"
+#include "fw_info.hpp"
+#include "safety_failsafe.h"
 
 namespace app {
 
@@ -97,6 +99,10 @@ void App::runInitTask() {
     (void)tsl25911_proxy_configure(&tsl25911_proxy_, bus, &tsl_cfg);
     (void)tsl25911_adapter_init(&tsl25911_adapter_, &tsl25911_proxy_);
 
+    sensors_.setAirReinitCallback(&App::reinitAirSensor, this);
+    sensors_.setLightReinitCallback(&App::reinitLightSensor, this);
+    ui_.setDiagnosticsProvider(&App::readDiagnostics, this);
+
     /* 3. Initialize BLE, calibrate ADC once (keeping soil rail off while idle), sample battery, start IWDG */
     bthome_.init();
     power_.sensorsPowerUp();
@@ -139,7 +145,10 @@ void App::runSensorsTask() {
             }
             const domain::TelemetrySnapshot snap = telemetry_.snapshot();
             const domain::UserSettings cfg = settings_.get();
-            stats_.recordSample(cfg.plant_index, snap.temp_c_x100, snap.air_hum_pct, snap.light_lux);
+            const int32_t temp_arg = snap.air_valid ? snap.temp_c_x100 : -99999;
+            const uint8_t hum_arg = snap.air_valid ? snap.air_hum_pct : 255u;
+            const uint32_t lux_arg = snap.light_valid ? snap.light_lux : 0xFFFFFFFFu;
+            stats_.recordSample(cfg.plant_index, temp_arg, hum_arg, lux_arg);
             last_10m_rtc = now_rtc;
         }
 
@@ -195,6 +204,49 @@ uint32_t App::activityTimeAfterScreen(bool timed_out) {
 bool App::shouldEnterStop(void* ctx) {
     const auto* self = static_cast<const App*>(ctx);
     return (self != nullptr) && self->coordinator_.isSleeping();
+}
+
+bool App::reinitAirSensor(void* ctx) {
+    auto* self = static_cast<App*>(ctx);
+    if (self == nullptr) {
+        return false;
+    }
+    const driver_status_t rc = sht4x_proxy_configure(
+        &self->sht4x_proxy_, self->i2c_bus_.asI2cBus(), SHT4X_DEFAULT_I2C_ADDR, SHT4X_PRECISION_HIGH);
+    if (rc == DRIVER_STATUS_OK) {
+        osDelay(SHT4X_RESET_DELAY_MS);
+        return true;
+    }
+    return false;
+}
+
+bool App::reinitLightSensor(void* ctx) {
+    auto* self = static_cast<App*>(ctx);
+    if (self == nullptr) {
+        return false;
+    }
+    const struct tsl25911_config tsl_cfg = {
+        TSL25911_DEFAULT_I2C_ADDR,
+        TSL25911_GAIN_MEDIUM,
+        TSL25911_INT_100MS
+    };
+    return tsl25911_proxy_configure(&self->tsl25911_proxy_, self->i2c_bus_.asI2cBus(), &tsl_cfg) == DRIVER_STATUS_OK;
+}
+
+ui::DiagnosticsInfo App::readDiagnostics(void* ctx) {
+    const auto* self = static_cast<const App*>(ctx);
+    const safety_fault_record_t* rec = Safety_GetFaultRecord();
+
+    ui::DiagnosticsInfo info{};
+    info.fw_version = kFwHeader.version_str;
+    info.last_reset = Safety_ResetReasonLabel(rec);
+    info.reset_count = (rec != nullptr) ? rec->reset_count : 0u;
+    info.last_fault_pc = (rec != nullptr) ? rec->last_pc : 0u;
+    if (self != nullptr) {
+        info.i2c_recoveries = self->i2c_bus_.recoveryCount();
+        info.i2c_errors = self->i2c_bus_.errorCount();
+    }
+    return info;
 }
 
 void App::runGuiTask() {

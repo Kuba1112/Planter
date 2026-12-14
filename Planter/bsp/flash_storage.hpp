@@ -1,52 +1,58 @@
 /**
  * @file flash_storage.hpp
- * @brief Persistent settings and BLE counter epoch storage in STM32F103 internal Flash.
+ * @brief Power-fail safe 2-page A/B append-only NVM journal with CRC-32 and wear leveling.
+ *
+ * Uses STM32F103 pages 62 & 63 (0x0800F800..0x0800FFFF, reserved in STM32F103C8TX_FLASH.ld).
+ * Each slot is 32 bytes (32 slots/page -> 64x erase reduction over single-page overwrite).
  */
 
 #ifndef PLANTER_BSP_FLASH_STORAGE_HPP_
 #define PLANTER_BSP_FLASH_STORAGE_HPP_
 
+#include <cstddef>
 #include <cstdint>
 #include "ports/i_flash_storage.hpp"
 
 namespace bsp {
 
-/**
- * @brief Persisted record layout stored in the last 1 KB Flash page (0x0800FC00).
- */
 using PersistedRecord = domain::ports::PersistedRecord;
 
 /**
- * @brief Reads and writes @ref PersistedRecord to STM32F103 internal Flash.
+ * @brief Reads and appends CRC-32 protected @ref PersistedRecord entries across two 1 KB Flash pages.
  */
 class FlashStorage final : public domain::ports::IFlashStorage {
 public:
-    static constexpr std::uintptr_t kDefaultPageAddr = 0x0800FC00u;
+    static constexpr std::uintptr_t kDefaultPageA = 0x0800F800u;
+    static constexpr std::uintptr_t kDefaultPageB = 0x0800FC00u;
+    static constexpr size_t kPageSize             = 1024u;
+    static constexpr size_t kSlotSize             = 32u;
+    static constexpr size_t kSlotsPerPage         = kPageSize / kSlotSize;
 
-    explicit FlashStorage(std::uintptr_t page_addr = kDefaultPageAddr)
-        : page_addr_(page_addr) {}
+    explicit FlashStorage(std::uintptr_t page_a_addr = kDefaultPageA,
+                          std::uintptr_t page_b_addr = kDefaultPageB)
+        : page_addr_{page_a_addr, page_b_addr} {}
 
     /**
-     * @brief Load persisted record from Flash.
-     * @param out Receives loaded values if Flash is initialized.
-     * @return true if valid data was present, false if Flash page is erased (0xFFFF).
+     * @brief Scan both NVM pages and load the newest record with valid magic, version, and CRC-32.
+     * @param out Receives loaded values if a valid slot exists.
+     * @return true if a valid record was found, false if NVM is empty or corrupted.
      */
     bool load(PersistedRecord& out) const override;
 
     /**
-     * @brief Erase the storage page and program @p rec inside an IRQ critical section.
+     * @brief Append @p rec to the active page (or rotate to the standby page when full).
      * @param rec Record to persist.
-     * @return true on success, false on erase/program failure.
+     * @return true on verified write, false on Flash unlock/erase/program failure.
      */
     bool save(const PersistedRecord& rec) const override;
 
     /**
-     * @brief Read only the 32-bit BLE counter epoch from Flash (returns 0 if erased).
+     * @brief Read only the 32-bit BLE counter epoch from the newest valid record (0 if none).
      */
     uint32_t readBleEpoch() const override;
 
 private:
-    std::uintptr_t page_addr_;
+    std::uintptr_t page_addr_[2];
 };
 
 } // namespace bsp

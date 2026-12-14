@@ -69,16 +69,60 @@ TEST_F(Tsl25911Test, ComputesLuxFromDualChannels) {
     EXPECT_EQ(out.lux, 1096u);
 }
 
-TEST_F(Tsl25911Test, HighInfraredRatioClampsNegativeLuxToZero) {
+TEST_F(Tsl25911Test, SaturationDoesNotReturnZeroAndLowGainMeasuresFullSunlight) {
     i2c_.enqueueReadResponse({0x50u});
     ASSERT_EQ(tsl25911_proxy_configure(&proxy_, i2c_.handle(), &cfg_), DRIVER_STATUS_OK);
 
-    // NOTE: Documents current behavior under full-sun saturation (ch0 == ch1 == 37888):
-    // without AGC/saturation handling, both lux formulas go negative and clamp to 0 lux.
+    // Saturated at GAIN_MEDIUM (ch0 = ch1 = 37888): must report saturated=true and high lux (NOT 0!)
     i2c_.enqueueReadResponse(buildTslChannels(37888u, 37888u));
     struct tsl25911_data out{};
     ASSERT_EQ(tsl25911_proxy_read_data(&proxy_, &out), DRIVER_STATUS_OK);
-    EXPECT_EQ(out.lux, 0u);
+    EXPECT_TRUE(out.saturated);
+    EXPECT_GT(out.lux, 5000u);
+
+    // Switch to GAIN_LOW (1x): can measure >20,000 lux (Succulent profile) without saturation!
+    ASSERT_EQ(tsl25911_proxy_set_gain(&proxy_, TSL25911_GAIN_LOW), DRIVER_STATUS_OK);
+    EXPECT_EQ(proxy_.config.gain, TSL25911_GAIN_LOW);
+
+    // GAIN_LOW (1x), 100 ms: cpl_x1000 = 100*1000/408 = 245
+    // ch0 = 8000, ch1 = 1500 -> lux1 = (8000000 - 2460000)/245 = 22612 lux
+    i2c_.enqueueReadResponse(buildTslChannels(8000u, 1500u));
+    ASSERT_EQ(tsl25911_proxy_read_data(&proxy_, &out), DRIVER_STATUS_OK);
+    EXPECT_FALSE(out.saturated);
+    EXPECT_GT(out.lux, 20000u);
+
+    // Saturation even at GAIN_LOW reports 88,000 lux fallback (never 0!)
+    i2c_.enqueueReadResponse(buildTslChannels(37888u, 37888u));
+    ASSERT_EQ(tsl25911_proxy_read_data(&proxy_, &out), DRIVER_STATUS_OK);
+    EXPECT_TRUE(out.saturated);
+    EXPECT_EQ(out.lux, static_cast<uint32_t>(TSL25911_SATURATED_LUX_FALLBACK));
+}
+
+TEST_F(Tsl25911Test, AdapterAgcStepsDownOnSaturationAndStepsUpInDarkness) {
+    i2c_.enqueueReadResponse({0x50u});
+    ASSERT_EQ(tsl25911_proxy_configure(&proxy_, i2c_.handle(), &cfg_), DRIVER_STATUS_OK);
+    ASSERT_EQ(proxy_.config.gain, TSL25911_GAIN_MEDIUM);
+
+    struct tsl25911_adapter adapter{};
+    ASSERT_EQ(tsl25911_adapter_init(&adapter, &proxy_), DRIVER_STATUS_OK);
+    struct light_sensor* iface = tsl25911_adapter_as_light_sensor(&adapter);
+
+    // 1. Saturated reading at MEDIUM -> AGC steps gain down to LOW
+    i2c_.enqueueReadResponse(buildTslChannels(37000u, 37000u));
+    struct light_sensor_data data{};
+    ASSERT_EQ(light_sensor_read(iface, &data), DRIVER_STATUS_OK);
+    EXPECT_GT(data.lux, 0u);
+    EXPECT_EQ(proxy_.config.gain, TSL25911_GAIN_LOW);
+
+    // 2. Low-light reading (ch0 = 20) at LOW -> AGC steps gain back up to MEDIUM
+    i2c_.enqueueReadResponse(buildTslChannels(20u, 2u));
+    ASSERT_EQ(light_sensor_read(iface, &data), DRIVER_STATUS_OK);
+    EXPECT_EQ(proxy_.config.gain, TSL25911_GAIN_MEDIUM);
+
+    // 3. Another dim reading (ch0 = 15) at MEDIUM -> AGC steps gain up to HIGH
+    i2c_.enqueueReadResponse(buildTslChannels(15u, 1u));
+    ASSERT_EQ(light_sensor_read(iface, &data), DRIVER_STATUS_OK);
+    EXPECT_EQ(proxy_.config.gain, TSL25911_GAIN_HIGH);
 }
 
 TEST_F(Tsl25911Test, AdapterEnablesReturnsWaitMarginAndDisablesAfterRead) {

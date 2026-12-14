@@ -43,6 +43,7 @@ add_executable(planter_layer0_tests
     drivers/test_sht4x.cpp
     drivers/test_tsl25911.cpp
     drivers/test_sh1106.cpp
+    ui/test_format_utils.cpp
     ui/test_display_renderer.cpp
 )
 
@@ -74,11 +75,14 @@ add_executable(planter_domain_tests
     domain/test_bthome_service.cpp
     domain/test_task_watchdog.cpp
     app/test_system_coordinator.cpp
+    app/test_fw_info.cpp
+    ${CMAKE_SOURCE_DIR}/Planter/app/fw_info.cpp
 )
 
 target_include_directories(planter_domain_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/Planter/app
+    ${PLANTER_GENERATED_DIR}
 )
 
 target_link_libraries(planter_domain_tests PRIVATE

@@ -58,13 +58,17 @@ struct tsl25911_config {
     enum tsl25911_integration_time integration_time; /**< ALS integration time. */
 };
 
+/** Fallback lux reported when saturated even at minimum gain (direct sunlight). */
+#define TSL25911_SATURATED_LUX_FALLBACK 88000u
+
 /**
  * @brief Presentation-format reading returned by @ref tsl25911_proxy.
  */
 struct tsl25911_data {
-    uint16_t ch0; /**< Full-spectrum (visible + IR) ADC channel count. */
-    uint16_t ch1; /**< Infrared-only ADC channel count. */
-    uint32_t lux; /**< Calculated ambient illuminance in lux. */
+    uint16_t ch0;   /**< Full-spectrum (visible + IR) ADC channel count. */
+    uint16_t ch1;   /**< Infrared-only ADC channel count. */
+    uint32_t lux;   /**< Calculated ambient illuminance in lux. */
+    bool saturated; /**< True if either ADC channel reached hardware saturation. */
 };
 
 /**
@@ -145,6 +149,16 @@ driver_status_t tsl25911_proxy_read_data(struct tsl25911_proxy *self,
  */
 driver_status_t tsl25911_proxy_get_integration_time_ms(const struct tsl25911_proxy *self,
                                                        uint32_t *out_ms);
+
+/**
+ * @brief Update the ALS programmable gain register at runtime (used by AGC).
+ *
+ * @param self Pointer to the configured proxy instance.
+ * @param gain New gain setting.
+ * @return @ref DRIVER_STATUS_OK on success, error code otherwise.
+ */
+driver_status_t tsl25911_proxy_set_gain(struct tsl25911_proxy *self,
+                                        enum tsl25911_gain gain);
 
 /** @} */
 

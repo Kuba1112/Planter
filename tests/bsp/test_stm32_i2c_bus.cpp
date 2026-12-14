@@ -56,6 +56,31 @@ TEST_F(Stm32I2cBusTest, ValidatesArgumentsAndMapsHalFailureToEio) {
 
     HAL_I2C_Master_Transmit_fake.return_val = HAL_ERROR;
     EXPECT_EQ(i2c_bus_write(iface, 0x44u, buf, 1u), DRIVER_STATUS_EIO);
+    EXPECT_EQ(HAL_I2C_Master_Transmit_fake.call_count, 2u); // initial attempt + 1 retry
+    EXPECT_EQ(HAL_I2C_DeInit_fake.call_count, 1u);
+    EXPECT_EQ(HAL_I2C_Init_fake.call_count, 1u);
+    EXPECT_EQ(bus.recoveryCount(), 1u);
+    EXPECT_EQ(bus.errorCount(), 1u);
+}
+
+TEST_F(Stm32I2cBusTest, RecoversStuckBusAndSucceedsOnRetry) {
+    bsp::Stm32I2cBus bus(&hi2c_, mutex_, 50u);
+    struct i2c_bus* iface = bus.asI2cBus();
+    uint8_t buf[2] = {0xAAu, 0x55u};
+
+    // First attempt returns HAL_BUSY, SDA held low for 3 SCL clocks then released, retry returns HAL_OK
+    HAL_StatusTypeDef tx_seq[2] = {HAL_BUSY, HAL_OK};
+    SET_RETURN_SEQ(HAL_I2C_Master_Transmit, tx_seq, 2);
+
+    GPIO_PinState sda_seq[4] = {GPIO_PIN_RESET, GPIO_PIN_RESET, GPIO_PIN_RESET, GPIO_PIN_SET};
+    SET_RETURN_SEQ(HAL_GPIO_ReadPin, sda_seq, 4);
+
+    ASSERT_EQ(i2c_bus_write(iface, 0x44u, buf, sizeof(buf)), DRIVER_STATUS_OK);
+    EXPECT_EQ(HAL_I2C_DeInit_fake.call_count, 1u);
+    EXPECT_EQ(HAL_I2C_Init_fake.call_count, 1u);
+    EXPECT_EQ(HAL_GPIO_ReadPin_fake.call_count, 4u);
+    EXPECT_EQ(bus.recoveryCount(), 1u);
+    EXPECT_EQ(bus.errorCount(), 0u);
 }
 
 } // namespace

@@ -86,6 +86,9 @@ public:
 private:
     static uint32_t activityTimeAfterScreen(bool timed_out);
     static bool shouldEnterStop(void* ctx);
+    static bool reinitAirSensor(void* ctx);
+    static bool reinitLightSensor(void* ctx);
+    static ui::DiagnosticsInfo readDiagnostics(void* ctx);
 
     /* RTOS synchronization primitives */
     rtos::Mutex i2c_mutex_{};

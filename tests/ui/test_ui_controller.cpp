@@ -188,4 +188,39 @@ TEST_F(UiControllerTest, RenderWateringFaultFlushesLowBatteryAndOtherAlerts) {
     EXPECT_FALSE(disp_.writes().empty());
 }
 
+TEST_F(UiControllerTest, DetailsScreenOpensDiagnosticsOnButtonCAndExitsOnButtonPress) {
+    ON_CALL(battery_adc_, readVoltageCentiV()).WillByDefault(Return(400u));
+    ON_CALL(battery_adc_, voltageToPercent(400u)).WillByDefault(Return(80u));
+    ON_CALL(power_, rtcCounter()).WillByDefault(Return(1000u));
+
+    bool provider_called = false;
+    auto provider = [](void* ctx) -> ui::DiagnosticsInfo {
+        *static_cast<bool*>(ctx) = true;
+        ui::DiagnosticsInfo info{};
+        info.fw_version = "v1.0.0-abc1234";
+        info.last_reset = "IWDG";
+        info.reset_count = 4u;
+        info.last_fault_pc = 0x08001234u;
+        info.i2c_recoveries = 1u;
+        info.i2c_errors = 2u;
+        return info;
+    };
+    ui_.setDiagnosticsProvider(provider, &provider_called);
+
+    /* First iteration on Details: A=false, B=false, C=true -> enters Diagnostics.
+       First iteration on Diagnostics: A=true -> exits cleanly. */
+    EXPECT_CALL(buttons_, consumeClick(ButtonId::A))
+        .WillOnce(Return(false))
+        .WillOnce(Return(true));
+    EXPECT_CALL(buttons_, consumeClick(ButtonId::B))
+        .WillOnce(Return(false));
+    EXPECT_CALL(buttons_, consumeClick(ButtonId::C))
+        .WillOnce(Return(true));
+
+    const bool timed_out = ui_.runDetailsScreen();
+    EXPECT_FALSE(timed_out);
+    EXPECT_TRUE(provider_called);
+    EXPECT_FALSE(disp_.writes().empty());
+}
+
 } // namespace

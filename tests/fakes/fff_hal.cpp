@@ -2,6 +2,7 @@
 
 extern "C" {
 
+GPIO_TypeDef g_stub_gpiob{};
 GPIO_TypeDef g_stub_gpioc{};
 GPIO_TypeDef g_stub_gpiod{};
 RTC_TypeDef g_stub_rtc{};
@@ -9,6 +10,7 @@ SysTick_Type g_stub_systick{};
 
 DEFINE_FAKE_VOID_FUNC(HAL_GPIO_Init, GPIO_TypeDef*, GPIO_InitTypeDef*);
 DEFINE_FAKE_VOID_FUNC(HAL_GPIO_WritePin, GPIO_TypeDef*, uint16_t, GPIO_PinState);
+DEFINE_FAKE_VALUE_FUNC(GPIO_PinState, HAL_GPIO_ReadPin, GPIO_TypeDef*, uint16_t);
 
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_ADC_ConfigChannel, ADC_HandleTypeDef*, ADC_ChannelConfTypeDef*);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_ADC_Start, ADC_HandleTypeDef*);
@@ -23,6 +25,8 @@ DEFINE_FAKE_VOID_FUNC(HAL_SuspendTick);
 DEFINE_FAKE_VOID_FUNC(HAL_ResumeTick);
 DEFINE_FAKE_VOID_FUNC(HAL_PWR_EnterSTOPMode, uint32_t, uint8_t);
 
+DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Init, I2C_HandleTypeDef*);
+DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_DeInit, I2C_HandleTypeDef*);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Master_Transmit, I2C_HandleTypeDef*, uint16_t, uint8_t*, uint16_t, uint32_t);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Master_Receive, I2C_HandleTypeDef*, uint16_t, uint8_t*, uint16_t, uint32_t);
 DEFINE_FAKE_VALUE_FUNC(HAL_StatusTypeDef, HAL_I2C_Mem_Write, I2C_HandleTypeDef*, uint16_t, uint16_t, uint16_t, uint8_t*, uint16_t, uint32_t);
@@ -44,6 +48,7 @@ DEFINE_FAKE_VALUE_FUNC(osStatus_t, osDelay, uint32_t);
 namespace test_fakes {
 
 void resetHalFakes() {
+    g_stub_gpiob = GPIO_TypeDef{};
     g_stub_gpioc = GPIO_TypeDef{};
     g_stub_gpiod = GPIO_TypeDef{};
     g_stub_rtc = RTC_TypeDef{};
@@ -53,6 +58,7 @@ void resetHalFakes() {
 
     RESET_FAKE(HAL_GPIO_Init);
     RESET_FAKE(HAL_GPIO_WritePin);
+    RESET_FAKE(HAL_GPIO_ReadPin);
 
     RESET_FAKE(HAL_ADC_ConfigChannel);
     RESET_FAKE(HAL_ADC_Start);
@@ -67,6 +73,8 @@ void resetHalFakes() {
     RESET_FAKE(HAL_ResumeTick);
     RESET_FAKE(HAL_PWR_EnterSTOPMode);
 
+    RESET_FAKE(HAL_I2C_Init);
+    RESET_FAKE(HAL_I2C_DeInit);
     RESET_FAKE(HAL_I2C_Master_Transmit);
     RESET_FAKE(HAL_I2C_Master_Receive);
     RESET_FAKE(HAL_I2C_Mem_Write);
@@ -90,6 +98,10 @@ void resetHalFakes() {
     HAL_ADCEx_Calibration_Start_fake.return_val = HAL_OK;
     HAL_ADC_PollForConversion_fake.return_val = HAL_OK;
 
+    HAL_GPIO_ReadPin_fake.return_val = GPIO_PIN_SET;
+
+    HAL_I2C_Init_fake.return_val = HAL_OK;
+    HAL_I2C_DeInit_fake.return_val = HAL_OK;
     HAL_I2C_Master_Transmit_fake.return_val = HAL_OK;
     HAL_I2C_Master_Receive_fake.return_val = HAL_OK;
     HAL_I2C_Mem_Write_fake.return_val = HAL_OK;

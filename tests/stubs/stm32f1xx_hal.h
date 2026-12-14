@@ -28,25 +28,35 @@ typedef enum {
 typedef struct {
     uint32_t Pin;
     uint32_t Mode;
+    uint32_t Pull;
+    uint32_t Speed;
 } GPIO_InitTypeDef;
 
-#define GPIO_MODE_ANALOG 0x03u
-#define GPIO_PIN_0       (1u << 0u)
-#define GPIO_PIN_1       (1u << 1u)
-#define GPIO_PIN_2       (1u << 2u)
-#define GPIO_PIN_13      (1u << 13u)
-#define GPIO_PIN_14      (1u << 14u)
-#define GPIO_PIN_15      (1u << 15u)
+#define GPIO_MODE_ANALOG     0x03u
+#define GPIO_MODE_OUTPUT_OD  0x11u
+#define GPIO_NOPULL          0x00u
+#define GPIO_SPEED_FREQ_LOW  0x02u
+#define GPIO_PIN_0           (1u << 0u)
+#define GPIO_PIN_1           (1u << 1u)
+#define GPIO_PIN_2           (1u << 2u)
+#define GPIO_PIN_6           (1u << 6u)
+#define GPIO_PIN_7           (1u << 7u)
+#define GPIO_PIN_13          (1u << 13u)
+#define GPIO_PIN_14          (1u << 14u)
+#define GPIO_PIN_15          (1u << 15u)
 
+extern GPIO_TypeDef g_stub_gpiob;
 extern GPIO_TypeDef g_stub_gpioc;
 extern GPIO_TypeDef g_stub_gpiod;
+#define GPIOB (&g_stub_gpiob)
 #define GPIOC (&g_stub_gpioc)
 #define GPIOD (&g_stub_gpiod)
 #define __HAL_RCC_GPIOC_CLK_ENABLE() ((void)0)
 #define __HAL_RCC_GPIOD_CLK_ENABLE() ((void)0)
 
-void HAL_GPIO_Init(GPIO_TypeDef* GPIOx, GPIO_InitTypeDef* GPIO_Init);
-void HAL_GPIO_WritePin(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin, GPIO_PinState PinState);
+void          HAL_GPIO_Init(GPIO_TypeDef* GPIOx, GPIO_InitTypeDef* GPIO_Init);
+void          HAL_GPIO_WritePin(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin, GPIO_PinState PinState);
+GPIO_PinState HAL_GPIO_ReadPin(GPIO_TypeDef* GPIOx, uint16_t GPIO_Pin);
 
 /* ---------- ADC stubs ---------- */
 typedef struct {
@@ -141,6 +151,8 @@ typedef struct {
 
 #define I2C_MEMADD_SIZE_8BIT 0x00000001u
 
+HAL_StatusTypeDef HAL_I2C_Init(I2C_HandleTypeDef* hi2c);
+HAL_StatusTypeDef HAL_I2C_DeInit(I2C_HandleTypeDef* hi2c);
 HAL_StatusTypeDef HAL_I2C_Master_Transmit(I2C_HandleTypeDef* hi2c, uint16_t DevAddress,
                                           uint8_t* pData, uint16_t Size, uint32_t Timeout);
 HAL_StatusTypeDef HAL_I2C_Master_Receive(I2C_HandleTypeDef* hi2c, uint16_t DevAddress,
